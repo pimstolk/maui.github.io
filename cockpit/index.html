@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Maui · Cockpit</title>
-<link rel="stylesheet" href="styles.css?v=c0aa9413">
+<link rel="stylesheet" href="styles.css?v=a62f3245">
 </head>
 <body>
 <div id="staleBanner" style="display:flex;position:fixed;top:0;left:0;right:0;z-index:50;
@@ -224,6 +224,12 @@
         <div class="ro"><div class="n small" id="altV">–</div><div class="k">Volt</div></div>
         <div class="ro"><div class="n small" id="altA">–</div><div class="k">Ampère</div></div>
       </div>
+      <!-- Drinkwatertank (STR-2): de onderste helft van deze kaart, verborgen tot er een stand is -->
+      <div class="water" id="waterRow" hidden>
+        <div class="head"><div class="ic" style="background:rgba(73,182,255,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 3.5c3.2 4 5.5 7.1 5.5 10a5.5 5.5 0 0 1-11 0c0-2.9 2.3-6 5.5-10z" stroke="#49b6ff" stroke-width="1.8" stroke-linejoin="round"/></svg></div><div class="t">Drinkwater</div></div>
+        <div class="water-num"><span class="water-l" id="waterL"></span><span class="water-pct" id="waterPct">–</span></div>
+        <div class="water-bar"><div class="water-fill" id="waterBar"></div></div>
+      </div>
     </div>
 
     <div class="card stat-card">
@@ -258,6 +264,6 @@
   clock(); setInterval(clock,1000);
 </script>
 <script src="config.js"></script>
-<script type="module" src="app.js?v=d8b4b986"></script>
+<script type="module" src="app.js?v=5f51f2e1"></script>
 </body>
 </html>

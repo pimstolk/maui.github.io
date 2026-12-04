@@ -215,6 +215,20 @@ export function applyBoat(b, doc = document) {
   set('logNm', b.log_nm == null ? '–' : `${Math.round(b.log_nm)}<small>nm</small>`);
   set('cog', b.cog_deg == null ? '–' : `${Math.round(b.cog_deg)}°`);
 
+  // Drinkwatertank (STR-2). De regel blijft verborgen tot er ooit een stand
+  // binnenkwam; valt de gever daarna weg, dan blijft hij staan met een streepje.
+  const waterRow = doc.getElementById('waterRow');
+  if (waterRow) {
+    if (b.water_pct != null) waterRow.hidden = false;
+    if (!waterRow.hidden) {
+      const pct = b.water_pct;
+      set('waterPct', pct == null ? '–' : `${Math.round(pct)}%`);
+      set('waterL', b.water_l == null ? '' : `${b.water_l}<small>L</small>`);
+      const bar = doc.getElementById('waterBar');
+      if (bar) bar.style.width = `${pct == null ? 0 : Math.round(pct)}%`;
+    }
+  }
+
   // expose GPS position for the weather buttons + AIS radar (fallback if absent)
   if (b.lat != null && b.lon != null) {
     _self = { lat: b.lat, lon: b.lon, heading_deg: b.heading_deg };

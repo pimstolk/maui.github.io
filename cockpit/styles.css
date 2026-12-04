@@ -257,6 +257,26 @@
   .readouts.mini { padding:2px 14px 14px; gap:8px; }
   .readouts.mini .ro { padding:9px 5px; }
   .readouts.mini .n.small { font-size:20px; }
+  /* Drinkwatertank (STR-2) als onderste helft van de Dynamo-kaart. Zolang er
+     geen stand is, is #waterRow verborgen en houdt Dynamo de hele kaart.
+     Geen transition: de Pi is warm genoeg. */
+  .water[hidden] { display:none; }
+  .water { flex:1; display:flex; flex-direction:column; min-height:0; border-top:1px solid var(--line); }
+  .water .head { padding-top:10px; padding-bottom:0; }
+  .water-num { flex:1; display:flex; align-items:center; justify-content:center; gap:12px; min-height:0;
+    font-family:var(--num); font-variant-numeric:tabular-nums; }
+  .water-l { font-size:40px; color:var(--alt); }
+  .water-l small { font-size:17px; color:var(--muted); margin-left:4px; }
+  .water-pct { font-size:19px; color:var(--muted); }
+  .water-l:empty + .water-pct { font-size:40px; color:var(--alt); }   /* geen inhoud gemeld: % wordt het hoofdgetal */
+  .water-bar { height:6px; margin:2px 18px 14px; border-radius:3px; overflow:hidden; background:rgba(255,255,255,.06); }
+  .water-fill { height:100%; width:0; background:var(--alt); }
+  /* met water: Dynamo compacter, zodat beide helften even groot zijn */
+  .stat-card.alt:has(.water:not([hidden])) > .head { padding-top:12px; }
+  .stat-card.alt:has(.water:not([hidden])) .hero-num { font-size:34px; flex:0 0 auto; padding:0 0 2px; }
+  .stat-card.alt:has(.water:not([hidden])) .readouts.mini { padding-bottom:10px; }
+  .stat-card.alt:has(.water:not([hidden])) .readouts.mini .ro { padding:5px 5px; }
+  .stat-card.alt:has(.water:not([hidden])) .readouts.mini .n.small { font-size:17px; }
 
   /* ---- compact solar strip ---- */
   .gauge-mini { flex:1; display:grid; place-items:center; padding:6px; min-height:0; }
