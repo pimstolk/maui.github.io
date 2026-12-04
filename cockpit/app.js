@@ -16,6 +16,11 @@ let _kaartBereik = (() => {
   try { const v = Number(localStorage.getItem('maui.verkeerBereik')); return v > 0 ? v : null; }
   catch (e) { return null; }
 })();
+// Noord boven (standaard, met een koerspijl) of koers boven (de kaart draait mee).
+let _kaartKoersBoven = (() => {
+  try { return localStorage.getItem('maui.verkeerKoersBoven') === '1'; }
+  catch (e) { return false; }
+})();
 let _settings = null;       // de instellingen; komen mee over de websocket
 let _alarm = null;          // het scheepsalarm zoals de Pi het beoordeelt (aisalarm.py)
 let _wachters = [];         // wie zich als oor gemeld heeft (de telefoon)
@@ -241,7 +246,7 @@ export function applyBoat(b, doc = document) {
 
   // expose GPS position for the weather buttons + AIS radar (fallback if absent)
   if (b.lat != null && b.lon != null) {
-    _self = { lat: b.lat, lon: b.lon, heading_deg: b.heading_deg };
+    _self = { lat: b.lat, lon: b.lon, heading_deg: b.heading_deg, variatie_deg: b.variatie_deg };
     if (typeof window !== 'undefined') window.__latlon = [b.lat, b.lon];
   }
 
@@ -326,7 +331,11 @@ export function autoBereik(ais) {
 // worden rood, krijgen voorrang bij de namen en worden bovenop getekend. Een naam
 // die over een al geplaatste naam zou vallen, blijft weg. bereik: NM tot de rand
 // (de + en -); null = automatisch. Een schip verder weg staat vaag op de rand.
-export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null } = {}) {
+// Oriëntatie: noord boven met een pijl voor de kompaskoers, of (koersBoven) de
+// kaart gedraaid zodat de boeg boven staat. De schepen liggen op ware posities,
+// dus de pijl en het draaien gebruiken de ware koers = kompaskoers + afwijking.
+// Geen kompaskoers: noord boven, Maui als rondje.
+export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null, koersBoven = false } = {}) {
   const cx = size / 2, cy = size / 2, R = size / 2 - 34;
   if (!self || self.lat == null || self.lon == null) {
     return `<text x="${cx}" y="${cy}" fill="#7c8ba0" font-size="16" text-anchor="middle">geen GPS-positie</text>`;
@@ -336,8 +345,17 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
   const coslat = Math.cos(self.lat * Math.PI / 180);
   const schaal = Math.log1p(maxR / KAART_D0);
   const straal = (nm) => R * Math.log1p(Math.min(nm, maxR) / KAART_D0) / schaal;
+  const kk = self.heading_deg;                               // kompaskoers, zoals op het kompas
+  const heeftKoers = typeof kk === 'number' && Number.isFinite(kk);
+  const waar = heeftKoers ? kk + (Number(self.variatie_deg) || 0) : 0;
+  const rot = koersBoven && heeftKoers ? waar : 0;           // zoveel draait de kaart
+  const pijl = waar - rot;                                   // schermhoek van de boeg
+  // wijst de koerspijl ongeveer omhoog, dan gaan de ringafstanden naar de onderkant
+  const labelsOnder = heeftKoers && Math.abs((((pijl % 360) + 540) % 360) - 180) < 30;
+  const cr = Math.cos(rot * Math.PI / 180), sr = Math.sin(rot * Math.PI / 180);
   const proj = (lat, lon) => {
-    const oost = (lon - self.lon) * coslat * 60, noord = (lat - self.lat) * 60;
+    const o0 = (lon - self.lon) * coslat * 60, n0 = (lat - self.lat) * 60;
+    const oost = o0 * cr - n0 * sr, noord = o0 * sr + n0 * cr;
     const d = Math.hypot(oost, noord);
     if (d === 0) return [cx, cy, false];
     const r = straal(d);
@@ -355,12 +373,26 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
   ringen.forEach((nm) => {
     const rr = straal(nm);
     svg += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" class="rr"/>`;
-    svg += `<text x="${cx + 5}" y="${(cy - rr + 12).toFixed(1)}" class="rrl">${nm} NM</text>`;
+    svg += `<text x="${cx + 5}" y="${(labelsOnder ? cy + rr - 4 : cy - rr + 12).toFixed(1)}" class="rrl">${nm} NM</text>`;
   });
-  svg += `<text x="${cx}" y="20" class="card-n2">N</text>`;
-  svg += `<text x="${size - 13}" y="${cy + 5}" class="card-c2">O</text>`;
-  svg += `<text x="${cx}" y="${size - 6}" class="card-c2">Z</text>`;
-  svg += `<text x="11" y="${cy + 5}" class="card-c2">W</text>`;
+  if (rot === 0) {
+    svg += `<text x="${cx}" y="20" class="card-n2">N</text>`;
+    svg += `<text x="${size - 13}" y="${cy + 5}" class="card-c2">O</text>`;
+    svg += `<text x="${cx}" y="${size - 6}" class="card-c2">Z</text>`;
+    svg += `<text x="11" y="${cy + 5}" class="card-c2">W</text>`;
+  } else {          // de windstreken draaien mee langs de rand
+    const rL = size / 2 - 15;
+    [['N', 0, 'card-n2'], ['O', 90, 'card-c2'], ['Z', 180, 'card-c2'], ['W', 270, 'card-c2']].forEach(([t, b, k]) => {
+      const a = (b - rot) * Math.PI / 180;
+      svg += `<text x="${(cx + rL * Math.sin(a)).toFixed(1)}" y="${(cy - rL * Math.cos(a) + 5).toFixed(1)}" class="${k}">${t}</text>`;
+    });
+  }
+  if (heeftKoers) {  // koerspijl tot de buitenste ring, onder de schepen; kompaskoers linksboven
+    const a = pijl * Math.PI / 180;
+    svg += `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.sin(a)).toFixed(1)}" y2="${(cy - R * Math.cos(a)).toFixed(1)}" class="koerslijn"/>`;
+    svg += `<path d="M${cx} ${cy - R - 2} l-7 14 h14 z" transform="rotate(${+pijl.toFixed(1)} ${cx} ${cy})" class="koerspunt"/>`;
+    svg += `<text x="12" y="18" class="kopk">KOMPAS</text><text x="12" y="40" class="kop">${Math.round(kk)}°</text>`;
+  }
 
   const isDreiging = (s) => !!dreigingen && dreigingen.has(s.mmsi);
   const geplaatst = ships.map((s, i) => {
@@ -374,7 +406,7 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
       return;
     }
     if (s.cog_deg != null && (s.sog_kn || 0) > 0.3) {
-      const r = s.cog_deg * Math.PI / 180;
+      const r = (s.cog_deg - rot) * Math.PI / 180;
       svg += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + 12 * Math.sin(r)).toFixed(1)}" y2="${(y - 12 * Math.cos(r)).toFixed(1)}" class="${d ? 'shv dreig' : 'shv'}"/>`;
     }
     svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${d ? 'sh dreig' : 'sh'}"/>`;
@@ -397,8 +429,9 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
                          : `x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}"`;
       svg += `<text ${plek} class="${d ? 'shl dreig' : 'shl'}">${escapeHtml(naam)}</text>`;
     });
-  const hd = self.heading_deg || 0;
-  svg += `<g transform="rotate(${hd} ${cx} ${cy})"><path d="M${cx} ${cy - 11} l7 18 h-14 z" class="selfm"/></g>`;
+  svg += heeftKoers
+    ? `<g transform="rotate(${+pijl.toFixed(1)} ${cx} ${cy})"><path d="M${cx} ${cy - 11} l7 18 h-14 z" class="selfm"/></g>`
+    : `<circle cx="${cx}" cy="${cy}" r="6" class="selfm"/>`;
   return svg;
 }
 
@@ -436,7 +469,7 @@ export function verkeerTekst(n, bereik) {
 function renderAisMap(doc = document) {
   const el = doc.getElementById('aisMap');
   if (el) zetSvg(el, aisMapSvg(kaartSchepen(), _self, 620,
-    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik }));
+    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven }));
 }
 
 function renderAisMini(doc = document) {
@@ -444,7 +477,7 @@ function renderAisMini(doc = document) {
   if (!el) return;
   const schepen = kaartSchepen();
   zetSvg(el, aisMapSvg(schepen, _self, 560,
-    { namen: 10, dreigingen: dreigingMmsi(), bereik: _kaartBereik }));
+    { namen: 10, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven }));
   const n = doc.getElementById('verkeerN');
   if (n) n.textContent = verkeerTekst(schepen.length, _kaartBereik);
 }
@@ -488,7 +521,28 @@ export function koppelVerkeer(doc, open) {
   const zp = doc.getElementById('verkeerPlus'), zm = doc.getElementById('verkeerMin');
   if (zp) zp.addEventListener('click', zoom(+1));
   if (zm) zm.addEventListener('click', zoom(-1));
+  // N↑ = noord boven met koerspijl, K↑ = koers boven; de knop toont wat er nu staat
+  const kb = doc.getElementById('verkeerKoers');
+  const toonKoers = () => {
+    if (!kb) return;
+    kb.textContent = _kaartKoersBoven ? 'K↑' : 'N↑';
+    kb.title = _kaartKoersBoven ? 'Koers boven · tik voor noord boven' : 'Noord boven · tik voor koers boven';
+  };
+  toonKoers();
+  if (kb) kb.addEventListener('click', (e) => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    _kaartKoersBoven = volgendeOrientatie(_kaartKoersBoven);
+    try {
+      if (_kaartKoersBoven) localStorage.setItem('maui.verkeerKoersBoven', '1');
+      else localStorage.removeItem('maui.verkeerKoersBoven');
+    } catch (err) { /* geen opslag: alleen deze sessie */ }
+    toonKoers();
+    renderAisMini(doc);
+    if (_aisMapOpen) renderAisMap(doc);
+  });
 }
+
+export function volgendeOrientatie(koersBoven) { return !koersBoven; }
 
 // wind-speed sparkline over the last ~30 min (from /api/wind: [[ts, aws_kn], ...])
 function renderWind(points) {

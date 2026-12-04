@@ -184,6 +184,14 @@
     background:rgba(10,20,29,.85); color:var(--txt); font-size:28px; line-height:1; cursor:pointer;
     touch-action:manipulation; }
   .verkeer-zoom button:active { background:rgba(43,213,118,.25); }
+  /* N↑ / K↑: noord boven of koers boven; zelfde hoogte, iets breder voor de tekst */
+  .verkeer-zoom button.orient { width:auto; min-width:52px; padding:0 10px; font-size:17px; font-weight:700;
+    font-family:var(--num); color:var(--battery); }
+  /* koerspijl: de kompaskoers van Maui, in Maui's groen, onder de schepen */
+  .ais-svg .koerslijn { stroke:var(--battery); stroke-width:2; opacity:.7; }
+  .ais-svg .koerspunt { fill:var(--battery); opacity:.85; }
+  .ais-svg .kop { fill:var(--battery); font-family:var(--num); font-size:24px; font-weight:600; }
+  .ais-svg .kopk { fill:var(--muted); font-size:10px; letter-spacing:.14em; }
   .ais-svg .sh.ver { opacity:.45; }
   .ais-svg .sh.dreig.ver { opacity:1; }        /* een dreiging is nooit vaag */
 

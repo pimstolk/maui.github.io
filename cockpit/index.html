@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Maui · Cockpit</title>
-<link rel="stylesheet" href="styles.css?v=3ac2ec54">
+<link rel="stylesheet" href="styles.css?v=725d95ea">
 </head>
 <body>
 <div id="staleBanner" style="display:flex;position:fixed;top:0;left:0;right:0;z-index:50;
@@ -174,7 +174,7 @@
       <div class="accentline"></div>
       <div class="head"><div class="ic" style="background:rgba(43,213,118,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="#2bd576" stroke-width="1.6"/><path d="M12 12l5-3" stroke="#2bd576" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="1.7" fill="#2bd576"/></svg></div><div class="t">Verkeer</div><span class="verkeer-n" id="verkeerN"></span></div>
       <div class="verkeer-wrap"><svg id="aisMini" class="ais-svg" viewBox="0 0 560 560" preserveAspectRatio="xMidYMid meet"></svg></div>
-      <div class="verkeer-zoom"><button id="verkeerMin" type="button" aria-label="Verder kijken">−</button><button id="verkeerPlus" type="button" aria-label="Inzoomen">+</button></div>
+      <div class="verkeer-zoom"><button id="verkeerKoers" type="button" class="orient" aria-label="Noord boven of koers boven" title="Noord boven · tik voor koers boven">N↑</button><button id="verkeerMin" type="button" aria-label="Verder kijken">−</button><button id="verkeerPlus" type="button" aria-label="Inzoomen">+</button></div>
     </div>
 
     <!-- AIS: nearby ships -->
@@ -250,6 +250,6 @@
   clock(); setInterval(clock,1000);
 </script>
 <script src="config.js"></script>
-<script type="module" src="app.js?v=163e2260"></script>
+<script type="module" src="app.js?v=83510cfb"></script>
 </body>
 </html>
