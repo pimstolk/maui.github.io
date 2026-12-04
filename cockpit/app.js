@@ -309,6 +309,12 @@ function escapeHtml(s) {
 // het oordeel van de Pi (aisalarm.py, standaard 0,3 NM binnen 12 min).
 const OPLETTEN_CPA_NM = 2;
 const OPLETTEN_TCPA_MIN = 60;
+// Wie langzamer dan dit op ons af komt, nadert niet: aan de steiger gaf AIS-
+// gewiebel buren een CPA van 0,0 NM "over 1-2 min", rekenkundig ~1,2 kn (Pi,
+// 04-12-2026). Op zee gaat wat echt nadert ruim sneller; dichterbij dan de
+// straal (0,5 NM) vangt het alarm van de Pi het toch. Varen wíj op een
+// stilliggend schip af, dan telt onze eigen vaart in de relatieve snelheid.
+const MIN_NADER_KN = 2;
 // Gemeten met draaiende motor (dynamo > 100 W), seizoen 2026: motorruimte p50
 // 52 °C, max 65; uitlaat p50 62 °C, max 81. De grenzen liggen daarboven.
 const MOTOR = { ruimte: [70, 80], uitlaat: [85, 95] };
@@ -323,8 +329,17 @@ const dec = (v, d = 1) => Number(v).toFixed(d);
 export function schipNiveau(s, dreigMmsi) {
   if (dreigMmsi && dreigMmsi.has(s.mmsi)) return 'alarm';
   if (getal(s.cpa_nm) && getal(s.tcpa_min) && s.tcpa_min > 0
-      && s.tcpa_min <= OPLETTEN_TCPA_MIN && s.cpa_nm < OPLETTEN_CPA_NM) return 'opletten';
+      && s.tcpa_min <= OPLETTEN_TCPA_MIN && s.cpa_nm < OPLETTEN_CPA_NM
+      && naderKn(s) >= MIN_NADER_KN) return 'opletten';
   return 'veilig';
+}
+
+// De relatieve snelheid (kn) waarmee het schip zijn dichtste punt nadert: de
+// afgelegde weg langs de lijn (Pythagoras uit afstand en CPA) gedeeld door de tijd.
+function naderKn(s) {
+  if (!getal(s.dist_nm)) return Infinity;            // zonder afstand niet afkeuren
+  const weg = Math.sqrt(Math.max(0, s.dist_nm * s.dist_nm - s.cpa_nm * s.cpa_nm));
+  return weg / (s.tcpa_min / 60);
 }
 
 // Tijd tot het dichtste punt: "34 m", "1u40", "weg" (al voorbij), "–" (geen koers)

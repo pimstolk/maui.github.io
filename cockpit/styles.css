@@ -427,8 +427,11 @@
   .water-fill { display:block; height:100%; width:0; background:var(--alt); }
   .water-card .water-l:empty + .water-pct { font-size:24px; }
   .water-card .water-bar { align-self:stretch; margin-top:auto; height:6px; }
-  .water-card.offline .water-pct { font-family:var(--sans); font-size:13px; letter-spacing:.02em; color:var(--solar);
-    margin-left:0; white-space:normal; }
+  /* "Watertanksensor offline" in gewone letters, over twee regels (Pim wil die
+     tekst); de selector weegt zwaarder dan die van het grote getal hierboven */
+  .water-card.offline .kv { white-space:normal; }
+  .water-card.offline .water-l + .water-pct { font-family:var(--sans); font-size:13px; letter-spacing:.02em;
+    color:var(--solar); margin-left:0; line-height:1.25; }
   .water-card.offline .water-bar { display:none; }
 
   /* ---- compact solar strip ---- */
