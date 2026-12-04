@@ -37,7 +37,8 @@ export function applyReading(r, doc = document, setGauge = defaultSetGauge) {
   set('altV', U(r.alt_voltage, 'V', 1));
   set('altA', U(r.alt_current, 'A', 1));
 
-  if (r.ah_today != null) set('ahToday', U(r.ah_today, 'Ah', 1));
+  // de eenheid staat al in index.html ("Ah Ah" op het scherm)
+  if (r.ah_today != null) set('ahToday', Number(r.ah_today).toFixed(1));
   if (r.wh_today != null) set('whToday', U(r.wh_today, 'Wh', 0));
   if (r.peak_power_today != null) set('peakW', U(r.peak_power_today, 'W', 0));
   if (r.batt_max_v_today != null) set('maxV', U(r.batt_max_v_today, 'V', 1));
