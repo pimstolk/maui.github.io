@@ -159,7 +159,41 @@
   /* Onderaan ruimte voor de twee pillen (oor links, anker rechts), zodat ze
      niet over de onderste kaarten heen liggen. */
   .app.combined { grid-template-rows: auto 1.18fr 1fr; gap:14px; padding-bottom:56px; }
-  .boat { display:grid; grid-template-columns: 0.82fr 1.22fr 0.82fr 0.92fr; gap:14px; min-height:0; }
+  /* Diepte · Wind · Koers · Verkeer · Schepen: op 1366 ongeveer 190/300/190/275/305 px.
+     minmax(0, …): een breed kind mag een kolom niet oprekken. */
+  .boat { display:grid; grid-template-columns: minmax(0,.62fr) minmax(0,.98fr) minmax(0,.62fr) minmax(0,.9fr) minmax(0,1fr); gap:14px; min-height:0; }
+  .verkeer-card { cursor:pointer; }
+  .verkeer-card .head { padding-bottom:0; }
+  .verkeer-n { margin-left:auto; font-family:var(--num); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .verkeer-wrap { flex:1; min-height:0; display:grid; place-items:center; padding:2px 6px 8px; }
+  #aisMini { height:100%; max-width:100%; aspect-ratio:1; }
+  .verkeer-zoom { position:absolute; right:10px; bottom:10px; display:flex; gap:6px; z-index:2; }
+  .verkeer-zoom button { width:34px; height:34px; border-radius:10px; border:1px solid var(--line);
+    background:rgba(10,20,29,.82); color:var(--txt); font-size:20px; line-height:1; cursor:pointer; }
+  .verkeer-zoom button:active { background:rgba(43,213,118,.25); }
+  .ais-svg .sh.ver { opacity:.45; }
+
+  /* De drie smalle kaarten in de bovenste rij (sinds het verkeersvak, 04-12-2026):
+     labels op één regel en iets compacter, zodat niets onderuit valt. Alleen op
+     brede schermen; de telefoon heeft eigen maten. */
+  @media (min-width: 821px) {
+    .boat > .card:nth-child(-n+3) .head .t { font-size:10.5px; letter-spacing:.06em; white-space:nowrap; }
+    .boat .boatside { gap:8px; padding:4px 12px 12px; }
+    .boat .bigstat { padding:8px 4px; }
+    .boat .bigstat .bn { font-size:40px; }
+    .boat .bigstat .bn.small { font-size:24px; }
+    .boat .bigstat .bk { font-size:9px; letter-spacing:.06em; margin-top:5px;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .boat .temp-row { gap:8px; }
+    /* windgrafiek: de kop naar de bovenhoeken van het windvak (daar is de roos
+       smal), de grafiek zelf blijft onderin; "nu" weg, dat staat groot in de roos */
+    .boat .wind-chart { top:0; height:auto; }
+    .boat .wc-plot { flex:none; height:104px; margin-top:auto; }
+    .boat .wc-nu { display:none; }
+    .boat .wc-head { font-size:9px; letter-spacing:.08em; align-items:flex-start; line-height:1.3; }
+    .boat .wc-titel { max-width:76px; }
+    .boat .wc-vals { white-space:normal; max-width:64px; text-align:right; }
+  }
 
   /* AIS nearby-ships table */
   .ais-card .ais-table { flex:1; min-height:0; overflow:hidden; padding:2px 12px 12px;
@@ -462,14 +496,21 @@
   .switch input:checked + .sl { background:var(--battery); }
   .switch input:checked + .sl::before { transform:translateX(22px); }
   #aisMap { height:100%; aspect-ratio:1; max-width:100%; }
-  #aisMap .rr { fill:none; stroke:rgba(43,213,118,.16); stroke-width:1.2; }
-  #aisMap .rrl { fill:rgba(43,213,118,.55); font-size:11px; font-family:var(--num); }
-  #aisMap .card-n2 { fill:var(--danger); font-size:16px; font-weight:700; text-anchor:middle; }
-  #aisMap .card-c2 { fill:var(--muted); font-size:14px; text-anchor:middle; }
-  #aisMap .sh { fill:var(--alt); }
-  #aisMap .shv { stroke:var(--alt); stroke-width:1.6; stroke-linecap:round; opacity:.7; }
-  #aisMap .shl { fill:#cdd9e6; font-size:11px; }
-  #aisMap .selfm { fill:var(--battery); stroke:#0a141d; stroke-width:1; }
+  /* de verkeerskaart: groot (#aisMap) en klein (#aisMini) */
+  .ais-svg .rr { fill:none; stroke:rgba(43,213,118,.16); stroke-width:1.2; }
+  .ais-svg .rrl { fill:rgba(43,213,118,.55); font-size:11px; font-family:var(--num); }
+  .ais-svg .card-n2 { fill:var(--danger); font-size:16px; font-weight:700; text-anchor:middle; }
+  .ais-svg .card-c2 { fill:var(--muted); font-size:14px; text-anchor:middle; }
+  .ais-svg .sh { fill:var(--alt); }
+  .ais-svg .shv { stroke:var(--alt); stroke-width:1.6; stroke-linecap:round; opacity:.7; }
+  .ais-svg .shl { fill:#cdd9e6; font-size:11px; }
+  .ais-svg .sh.dreig { fill:var(--danger); }
+  .ais-svg .shv.dreig { stroke:var(--danger); opacity:1; }
+  .ais-svg .shl.dreig { fill:var(--danger); font-weight:700; }
+  .ais-svg .selfm { fill:var(--battery); stroke:#0a141d; stroke-width:1; }
+  #aisMini .rrl, #aisMini .shl { font-size:10px; }
+  #aisMini .card-n2 { font-size:13px; }
+  #aisMini .card-c2 { font-size:11px; }
 
   /* ---------- telefoon en tablet ----------------------------------------
      Het dashboard is gebouwd als kiosk: .app is 100vh bij 100vw en verdeelt de
@@ -500,6 +541,7 @@
     .card > * { max-width:100%; }
 
     .main, .boat, .solar-strip, .bottom { grid-template-columns:1fr; }
+    .verkeer-wrap { height:min(88vw, 360px); flex:none; }
     .bottom { height:auto; }
     .stats { grid-template-columns:repeat(2,1fr); }
 

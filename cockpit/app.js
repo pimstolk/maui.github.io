@@ -9,6 +9,13 @@ const CFG = (typeof window !== 'undefined' && window.RENOGY_CONFIG) || { mode: '
 let _lastAis = [];          // latest AIS targets (for the radar map)
 let _self = null;           // our own {lat, lon, heading_deg}
 let _aisMapOpen = false;
+let _kaartAis = null;        // álle schepen voor de kaart (/api/ais/kaart), alleen aan boord
+// De schaal van + en - (NM, of null = automatisch). Bewaard, zodat een herstart
+// van de kiosk hem niet terugzet.
+let _kaartBereik = (() => {
+  try { const v = Number(localStorage.getItem('maui.verkeerBereik')); return v > 0 ? v : null; }
+  catch (e) { return null; }
+})();
 let _settings = null;       // de instellingen; komen mee over de websocket
 let _alarm = null;          // het scheepsalarm zoals de Pi het beoordeelt (aisalarm.py)
 let _wachters = [];         // wie zich als oor gemeld heeft (de telefoon)
@@ -283,48 +290,141 @@ function niceCeilRange(nm) {
   return Math.ceil(nm / 10) * 10;
 }
 
-export function aisMapSvg(ais, self, size = 620) {
+// Afstandsschaal (NM): tot hier vrijwel lineair, daarboven logaritmisch. Zo staan
+// álle schepen op de kaart (Pim: "ik wil echt alle schepen zien") en ligt de haven
+// toch uit elkaar als het verste schip op 20 NM ligt. Richtingen kloppen altijd;
+// alleen de afstanden tussen de ringen worden zachter -- de ringen hebben labels.
+const KAART_D0 = 0.1;
+const MOOIE_NM = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
+// De stappen van + en -. null = automatisch: alle schepen passen.
+const BEREIKEN = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
+
+// richting +1 = '+' (inzoomen), -1 = '-' (uitzoomen). Uitzoomen tot alles past
+// zet hem terug op automatisch, zodat hij weer meegroeit met het verkeer.
+export function volgendBereik(huidig, auto, richting) {
+  const nu = huidig ?? auto;
+  if (richting > 0) {
+    const kleiner = BEREIKEN.filter(b => b < nu);
+    return kleiner.length ? kleiner[kleiner.length - 1] : BEREIKEN[0];
+  }
+  const groter = BEREIKEN.find(b => b > nu);
+  return groter == null || groter >= auto ? null : groter;
+}
+
+export function autoBereik(ais) {
+  let m = 0.25;
+  (ais || []).forEach(s => { if (s.lat != null && s.lon != null) m = Math.max(m, s.dist_nm || 0); });
+  return niceCeilRange(m);
+}
+
+// namen: hoeveel van de dichtstbijzijnde (de lijst komt dichtste-eerst binnen) een
+// naam krijgen; dreigingen: Set met MMSI's die het alarm op de Pi aanwijst -- die
+// worden rood, krijgen voorrang bij de namen en worden bovenop getekend. Een naam
+// die over een al geplaatste naam zou vallen, blijft weg. bereik: NM tot de rand
+// (de + en -); null = automatisch. Een schip verder weg staat vaag op de rand.
+export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null } = {}) {
   const cx = size / 2, cy = size / 2, R = size / 2 - 34;
   if (!self || self.lat == null || self.lon == null) {
     return `<text x="${cx}" y="${cy}" fill="#7c8ba0" font-size="16" text-anchor="middle">geen GPS-positie</text>`;
   }
   const ships = (ais || []).filter(s => s.lat != null && s.lon != null);
-  let maxR = 0.25;
-  ships.forEach(s => { maxR = Math.max(maxR, s.dist_nm || 0); });
-  maxR = niceCeilRange(maxR);
+  const maxR = bereik ?? autoBereik(ships);
   const coslat = Math.cos(self.lat * Math.PI / 180);
-  const proj = (lat, lon) => [
-    cx + ((lon - self.lon) * coslat * 60 / maxR) * R,
-    cy - ((lat - self.lat) * 60 / maxR) * R,
-  ];
+  const schaal = Math.log1p(maxR / KAART_D0);
+  const straal = (nm) => R * Math.log1p(Math.min(nm, maxR) / KAART_D0) / schaal;
+  const proj = (lat, lon) => {
+    const oost = (lon - self.lon) * coslat * 60, noord = (lat - self.lat) * 60;
+    const d = Math.hypot(oost, noord);
+    if (d === 0) return [cx, cy, false];
+    const r = straal(d);
+    return [cx + r * oost / d, cy - r * noord / d, d > maxR];
+  };
   let svg = '';
+  // vier ringen, gelijk verdeeld op de schaal, afgerond op mooie afstanden
+  const ringen = [];
   for (let k = 1; k <= 4; k++) {
-    const rr = R * k / 4, lbl = maxR * k / 4;
-    svg += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" class="rr"/>`;
-    svg += `<text x="${cx + 5}" y="${(cy - rr + 14).toFixed(1)}" class="rrl">${lbl < 1 ? lbl.toFixed(2) : lbl.toFixed(1)} NM</text>`;
+    const doel = KAART_D0 * Math.expm1(schaal * k / 4);
+    const nm = k === 4 ? maxR : MOOIE_NM.reduce((a, b) =>
+      (Math.abs(Math.log(b / doel)) < Math.abs(Math.log(a / doel)) ? b : a));
+    if (nm <= maxR && !ringen.includes(nm)) ringen.push(nm);
   }
+  ringen.forEach((nm) => {
+    const rr = straal(nm);
+    svg += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" class="rr"/>`;
+    svg += `<text x="${cx + 5}" y="${(cy - rr + 12).toFixed(1)}" class="rrl">${nm} NM</text>`;
+  });
   svg += `<text x="${cx}" y="20" class="card-n2">N</text>`;
   svg += `<text x="${size - 13}" y="${cy + 5}" class="card-c2">O</text>`;
   svg += `<text x="${cx}" y="${size - 6}" class="card-c2">Z</text>`;
   svg += `<text x="11" y="${cy + 5}" class="card-c2">W</text>`;
-  ships.forEach((s, i) => {
-    const [x, y] = proj(s.lat, s.lon);
-    if ((x - cx) ** 2 + (y - cy) ** 2 > R * R) return;   // clip to plot
+
+  const isDreiging = (s) => !!dreigingen && dreigingen.has(s.mmsi);
+  const geplaatst = ships.map((s, i) => {
+    const [x, y, ver] = proj(s.lat, s.lon);
+    return { s, i, x, y, ver, d: isDreiging(s) };
+  });
+  // stippen: dreigingen als laatste, dus bovenop; buiten het bereik vaag op de rand
+  [...geplaatst].sort((a, b) => a.d - b.d).forEach(({ s, x, y, d, ver }) => {
+    if (ver) {
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${d ? 'sh dreig ver' : 'sh ver'}"/>`;
+      return;
+    }
     if (s.cog_deg != null && (s.sog_kn || 0) > 0.3) {
       const r = s.cog_deg * Math.PI / 180;
-      svg += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + 12 * Math.sin(r)).toFixed(1)}" y2="${(y - 12 * Math.cos(r)).toFixed(1)}" class="shv"/>`;
+      svg += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + 12 * Math.sin(r)).toFixed(1)}" y2="${(y - 12 * Math.cos(r)).toFixed(1)}" class="${d ? 'shv dreig' : 'shv'}"/>`;
     }
-    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="sh"/>`;
-    if (i < 14) svg += `<text x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}" class="shl">${escapeHtml(s.name)}</text>`;
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${d ? 'sh dreig' : 'sh'}"/>`;
   });
+  // namen: dreigingen eerst, dan de dichtstbijzijnde; nooit over elkaar
+  const vakken = [];
+  const vrij = (v) => vakken.every(w => v.x1 < w.x0 || v.x0 > w.x1 || v.y1 < w.y0 || v.y0 > w.y1);
+  geplaatst.filter(p => p.d || (p.i < namen && !p.ver))
+    .sort((a, b) => (b.d - a.d) || (a.i - b.i))
+    .forEach(({ s, x, y, d }) => {
+      const naam = String(s.name || '');
+      const v = { x0: x + 5, x1: x + 7 + naam.length * 6, y0: y - 8, y1: y + 4 };
+      if (!d && !vrij(v)) return;
+      vakken.push(v);
+      svg += `<text x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}" class="${d ? 'shl dreig' : 'shl'}">${escapeHtml(naam)}</text>`;
+    });
   const hd = self.heading_deg || 0;
   svg += `<g transform="rotate(${hd} ${cx} ${cy})"><path d="M${cx} ${cy - 11} l7 18 h-14 z" class="selfm"/></g>`;
   return svg;
 }
 
+// De kaarten tekenen álle schepen als de Pi die levert (aan boord); op de
+// website alleen de gepubliceerde lijst. Dreigingen van het Pi-alarm rood.
+function kaartSchepen() { return _kaartAis || _lastAis || []; }
+function dreigingMmsi() {
+  return new Set(((_alarm && _alarm.dreigingen) || []).map(t => t.mmsi));
+}
+
 function renderAisMap(doc = document) {
   const el = doc.getElementById('aisMap');
-  if (el) el.innerHTML = aisMapSvg(_lastAis, _self);
+  if (el) el.innerHTML = aisMapSvg(kaartSchepen(), _self, 620,
+    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik });
+}
+
+function renderAisMini(doc = document) {
+  const el = doc.getElementById('aisMini');
+  if (!el) return;
+  const schepen = kaartSchepen();
+  el.innerHTML = aisMapSvg(schepen, _self, 280,
+    { namen: 5, dreigingen: dreigingMmsi(), bereik: _kaartBereik });
+  const n = doc.getElementById('verkeerN');
+  if (n) n.textContent = schepen.length ? `${schepen.length} schepen` : '';
+}
+
+// Aan boord: elke 5 s alle schepen ophalen. Mislukt dat, dan blijft de laatste
+// lijst staan (of de 40 uit de websocket).
+async function haalKaartAis() {
+  try {
+    const r = await fetch('/api/ais/kaart', { cache: 'no-store' });
+    if (!r.ok) return;
+    _kaartAis = (await r.json()).ais;
+    renderAisMini();
+    if (_aisMapOpen) renderAisMap();
+  } catch (e) { /* Pi even weg: laatste stand blijft */ }
 }
 
 // wind-speed sparkline over the last ~30 min (from /api/wind: [[ts, aws_kn], ...])
@@ -868,6 +968,7 @@ function processAis() {
   list = [...extra, ...list];
   renderAis(list, document, new Set(dreigingen.map(t => t.mmsi)));
   updateAlarmUi(_alarm);
+  renderAisMini();
   if (_aisMapOpen) renderAisMap();
 }
 
@@ -1046,12 +1147,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       setInterval(refreshChart, 60000);
       refreshWind();
       setInterval(refreshWind, 10000);
+      haalKaartAis();
+      setInterval(haalKaartAis, 5000);
     }
     // AIS radar map (own ships-around-me view)
     const vb = document.getElementById('verkeerBtn');
     const aisOv = document.getElementById('aisMapOverlay');
     if (vb && aisOv) {
-      vb.addEventListener('click', () => { _aisMapOpen = true; renderAisMap(); aisOv.style.display = 'flex'; });
+      const openVerkeer = () => { _aisMapOpen = true; renderAisMap(); aisOv.style.display = 'flex'; };
+      vb.addEventListener('click', openVerkeer);
+      const vk = document.getElementById('verkeerCard');
+      if (vk) vk.addEventListener('click', openVerkeer);
+      // + en - voor de schaal; niet doorklikken naar het grote scherm
+      const zoom = (richting) => (e) => {
+        e.stopPropagation();
+        _kaartBereik = volgendBereik(_kaartBereik, autoBereik(kaartSchepen()), richting);
+        try {
+          if (_kaartBereik == null) localStorage.removeItem('maui.verkeerBereik');
+          else localStorage.setItem('maui.verkeerBereik', String(_kaartBereik));
+        } catch (err) { /* geen opslag: alleen deze sessie */ }
+        renderAisMini();
+        if (_aisMapOpen) renderAisMap();
+      };
+      const zp = document.getElementById('verkeerPlus'), zm = document.getElementById('verkeerMin');
+      if (zp) zp.addEventListener('click', zoom(+1));
+      if (zm) zm.addEventListener('click', zoom(-1));
       const ac = document.getElementById('aisMapClose');
       if (ac) ac.addEventListener('click', () => { _aisMapOpen = false; aisOv.style.display = 'none'; });
     }
