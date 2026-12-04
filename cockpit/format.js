@@ -14,5 +14,7 @@ const STAGE = {
   8: 'Alternator Direct',
 };
 export function stageLabel(code) {
-  return STAGE[code] || 'Standby';
+  if (STAGE[code]) return STAGE[code];
+  // Een code die we nog niet kennen is een echte melding van de lader: tonen.
+  return Number.isInteger(code) && code >= 0 ? `Status ${code}` : 'Standby';
 }

@@ -1,4 +1,4 @@
-import { fmt, gaugePct, stageLabel } from './format.js?v=ce5aaf13';
+import { fmt, gaugePct, stageLabel } from './format.js?v=25da5fd1';
 import { meldingBestanden, ankerBestanden } from './stem.js';
 import { kaartSvg } from './kaart.js';
 
