@@ -326,8 +326,9 @@ const getal = (v) => typeof v === 'number' && Number.isFinite(v);
 // met een punt, zoals alle andere getallen op het kuipscherm (6.8 kn, 13.4 V)
 const dec = (v, d = 1) => Number(v).toFixed(d);
 
-export function schipNiveau(s, dreigMmsi) {
-  if (dreigMmsi && dreigMmsi.has(s.mmsi)) return 'alarm';
+// dreig: een Map mmsi → niveau (dreigingNiveaus), of een Set: dan is elke dreiging alarm
+export function schipNiveau(s, dreig) {
+  if (dreig && dreig.has(s.mmsi)) return dreig instanceof Map ? dreig.get(s.mmsi) : 'alarm';
   if (getal(s.cpa_nm) && getal(s.tcpa_min) && s.tcpa_min > 0
       && s.tcpa_min <= OPLETTEN_TCPA_MIN && s.cpa_nm < OPLETTEN_CPA_NM
       && naderKn(s) >= MIN_NADER_KN) return 'opletten';
@@ -354,11 +355,29 @@ const naderZin = (s) => `${s.name} komt tot ${dec(s.cpa_nm)} NM over ${Math.roun
 
 // Eén zin boven de kaart. Een dreiging van de Pi gaat altijd voor, ook als ze
 // niet in de lijst staat; zonder geluid (gezien of stil) is het opletten.
+// Dezelfde sleutel als de Pi (aisalarm._id): MMSI, anders naam, anders plek.
+const dreigId = (d) => String(d.mmsi || d.name || `${d.lat},${d.lon}`);
+
+// Per dreiging van de Pi: 'alarm' als hij klinkt en nog niet gezien is, anders
+// 'opletten'. Het alarm van de Pi is één vlag; welk schip klinkt, zegt bevestigd.
+export function dreigingNiveaus(alarm) {
+  const m = new Map();
+  const gezien = new Set((alarm && alarm.bevestigd) || []);
+  ((alarm && alarm.dreigingen) || []).forEach((d) => {
+    m.set(d.mmsi, alarm.geluid && !gezien.has(dreigId(d)) ? 'alarm' : 'opletten');
+  });
+  return m;
+}
+
 export function verkeerOordeel(lijst, alarm) {
   const dreigingen = (alarm && alarm.dreigingen) || [];
   if (dreigingen.length) {
-    const d = dreigingen[0];
-    const niveau = alarm.geluid ? 'alarm' : 'opletten';
+    // het ergste schip, bij gelijk niveau de kleinste CPA (binnen de straal: de afstand)
+    const niveaus = dreigingNiveaus(alarm);
+    const rang = (d) => (niveaus.get(d.mmsi) === 'alarm' ? 0 : 1);
+    const dichtst = (d) => (getal(d.cpa_nm) ? d.cpa_nm : getal(d.dist_nm) ? d.dist_nm : Infinity);
+    const d = [...dreigingen].sort((a, b) => (rang(a) - rang(b)) || (dichtst(a) - dichtst(b)))[0];
+    const niveau = niveaus.get(d.mmsi);
     const tekst = d.reden === 'straal' || !getal(d.cpa_nm) || !getal(d.tcpa_min)
       ? `${d.name} binnen de straal, op ${dec(d.dist_nm)} NM` : naderZin(d);
     return { niveau, kop: niveau === 'alarm' ? 'Alarm' : 'Opletten', tekst, mmsi: d.mmsi ?? null };
@@ -428,7 +447,9 @@ export function windTrend(points) {
   const t0 = points[0][0], t1 = points[points.length - 1][0];
   const gem = (a) => a.reduce((s, p) => s + (p[1] || 0), 0) / a.length;
   const d = gem(points.filter(p => p[0] >= t1 - 300)) - gem(points.filter(p => p[0] <= t0 + 300));
-  return d >= 2 ? 'neemt toe' : d <= -2 ? 'neemt af' : 'gelijk';
+  // De geschiedenis is schijnbare wind (core.record_wind). Voor de wind afvallen
+  // laat die dalen terwijl de ware wind gelijk blijft: zeg dus welke het is.
+  return `schijnbaar ${d >= 2 ? 'neemt toe' : d <= -2 ? 'neemt af' : 'gelijk'}`;
 }
 
 // Zuinig tekenen: de websocket stuurt ~2,4 berichten per seconde; het scherm
@@ -584,11 +605,21 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
       projNM(p[0] + (q[0] - p[0]) * i / k, p[1] + (q[1] - p[1]) * i / k));
     const pts = (a) => a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
     const extra = isDreiging(nadSchip) ? ' dreig' : '';
-    svg += `<polyline points="${pts(stuk([0, 0], lijn.cpa, 6))}" class="nadc"/>`;
-    svg += `<polyline points="${pts(stuk(lijn.cpa, lijn.eind, 16))}" class="nad stip${extra}"/>`;
-    svg += `<polyline points="${pts(stuk(lijn.start, lijn.cpa, 32))}" class="nad${extra}"/>`;
-    const [px, py] = projNM(...lijn.cpa);
-    svg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" class="nadp${extra}"/>`;
+    // Alleen wat binnen de schaal valt: buiten de schaal komt alles op de rand
+    // terecht, en dan liep de lijn als een boog over de buitenste ring (Pi, 04-12).
+    const lijnen = (punten, cls) => {
+      let uit = '', run = [];
+      const sluit = () => { if (run.length > 1) uit += `<polyline points="${pts(run)}" class="${cls}"/>`; run = []; };
+      punten.forEach((p) => { if (p[2]) sluit(); else run.push(p); });
+      sluit();
+      return uit;
+    };
+    let [px, py, cpaBuiten] = projNM(...lijn.cpa);
+    if (!cpaBuiten) svg += lijnen(stuk([0, 0], lijn.cpa, 6), 'nadc');   // Maui → CPA
+    svg += lijnen(stuk(lijn.cpa, lijn.eind, 16), `nad stip${extra}`);
+    svg += lijnen(stuk(lijn.start, lijn.cpa, 32), `nad${extra}`);
+    if (cpaBuiten) [px, py] = proj(nadSchip.lat, nadSchip.lon);   // het getal dan bij het schip
+    else svg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" class="nadp${extra}"/>`;
     const cpa = getal(nadSchip.cpa_nm) ? nadSchip.cpa_nm : Math.hypot(...lijn.cpa);
     const tekst = `${dec(cpa)} NM${getal(nadSchip.tcpa_min) ? ` · ${Math.round(nadSchip.tcpa_min)} min` : ''}`;
     const links = px - 10 > 130;
@@ -1302,7 +1333,7 @@ function processAis() {
   const extra = [...dreigingen, ...(oordeelSchip ? [oordeelSchip] : [])]
     .filter((d, i, a) => !list.some(x => x.mmsi === d.mmsi) && a.findIndex(y => y.mmsi === d.mmsi) === i);
   list = [...extra, ...list];
-  renderAis(list, document, new Set(dreigingen.map(t => t.mmsi)));
+  renderAis(list, document, dreigingNiveaus(_alarm));
   updateAlarmUi(_alarm);
   renderAisMini();
   if (_aisMapOpen) renderAisMap();
@@ -1453,14 +1484,19 @@ async function cloudTick() {
   } catch (e) { markStale(true); }
 }
 
-function applyAisFromCloud(lijst) {
-  // De gepubliceerde lijst gebruikt korte sleutels om bytes te sparen.
-  const ships = (lijst || []).map((s) => ({
+// De gepubliceerde lijst gebruikt (soms) korte sleutels om bytes te sparen. De
+// CPA en TCPA moeten mee, anders zegt het oordeel op de website altijd "Veilig".
+export function cloudSchepen(lijst) {
+  return (lijst || []).map((s) => ({
     name: s.n ?? s.name, mmsi: s.mmsi, dist_nm: s.d ?? s.dist_nm,
     sog_kn: s.s ?? s.sog_kn, cog_deg: s.c ?? s.cog_deg,
     lat: s.a ?? s.lat, lon: s.o ?? s.lon,
+    cpa_nm: s.cpa_nm, tcpa_min: s.tcpa_min,
   }));
-  _lastAis = ships;
+}
+
+function applyAisFromCloud(lijst) {
+  _lastAis = cloudSchepen(lijst);
   processAis();
 }
 
