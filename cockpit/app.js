@@ -1,5 +1,5 @@
 import { fmt, gaugePct, stageLabel } from './format.js?v=25da5fd1';
-import { meldingBestanden, ankerBestanden } from './stem.js';
+import { meldingBestanden, ankerBestanden, alarmReeks, SIGNAAL } from './stem.js';
 import { kaartSvg } from './kaart.js';
 
 // Data source: 'local' (served by the Pi, uses /ws) or 'cloud' (GitHub Pages,
@@ -1212,7 +1212,7 @@ export function applyAnker(a, doc = document, nuS = Date.now() / 1000) {
       // opnieuw: een krabbend anker is pas voorbij als er iemand aan dek is.
       if (!_spreekt && Date.now() - _ankerLaatsteMelding > ANKER_HERHAAL_MS) {
         _ankerLaatsteMelding = Date.now();
-        spreekBestanden(ankerBestanden(a));
+        spreekBestanden(alarmReeks(ankerBestanden(a)));
       }
       _ankerAlarmWas = true;
     } else if (_ankerAlarmWas) {
@@ -1285,16 +1285,21 @@ async function spreekBestanden(bestanden) {
   if (_spreekt || !bestanden.length) return;
   _spreekt = true;
   try {
-    for (const naam of bestanden) await speelBestand(`geluid/${naam}`);
-  } catch (e) {
-    alarmBeep();
+    for (const naam of bestanden) {
+      try {
+        await speelBestand(`geluid/${naam}`);
+      } catch (e) {
+        alarmBeep();
+        if (naam !== SIGNAAL) return;   // zonder signaal mag de stem nog wel
+      }
+    }
   } finally {
     _spreekt = false;
   }
 }
 
 function spreekAlarm(schip, eigen) {
-  return spreekBestanden(meldingBestanden(schip, eigen));
+  return spreekBestanden(alarmReeks(meldingBestanden(schip, eigen)));
 }
 
 function alarmBeep() {
