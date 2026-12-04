@@ -217,6 +217,14 @@
   .ais-svg .kopk { fill:var(--muted); font-size:10px; letter-spacing:.14em; }
   .ais-svg .sh.ver { opacity:.45; }
   .ais-svg .sh.dreig.ver { opacity:1; }        /* een dreiging is nooit vaag */
+  /* AIS uit: één nette melding in het midden; AIS aan zonder schepen: de radarstraal */
+  .ais-svg .ais-uit-vak { fill:rgba(255,154,60,.08); stroke:#ff9a3c; stroke-width:1.5; }
+  .ais-svg .ais-uit-kop { fill:#ff9a3c; font-size:30px; font-weight:700; }
+  .ais-svg .ais-uit-sub { fill:var(--muted); font-size:15px; }
+  .ais-svg .veeg { fill:var(--battery); opacity:.13; }
+  .ais-svg .veeglijn { stroke:var(--battery); stroke-width:2; opacity:.55; }
+  .ais-svg .veeg-tekst { fill:var(--battery); font-size:15px; paint-order:stroke; stroke:var(--bg); stroke-width:6px; stroke-linejoin:round; }
+  .ais-empty.ais-uit { color:#ff9a3c; font-size:16px; font-weight:600; }
 
   /* Vaart: zes waarden in twee kolommen, de log eronder */
   .vaart-raster { flex:1; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));

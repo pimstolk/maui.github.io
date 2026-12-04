@@ -31,6 +31,7 @@ let _audioCtx = null;
 let _zonRen = null;         // Renogy-zon (W), uit de lader
 let _zonVic = null;         // Victron-zon (W), som van de MPPT's
 let _oordeel = null;        // het verkeersoordeel (verkeerOordeel), voor kaart en lijst
+let _aisBron = null;        // staat de AIS aan? {aan, sinds} van de Pi (signalk.ais_bron)
 
 const U = (v, unit, d = 1) => `${fmt(v, unit, d)}<small>${unit}</small>`;
 
@@ -369,7 +370,9 @@ export function dreigingNiveaus(alarm) {
   return m;
 }
 
-export function verkeerOordeel(lijst, alarm) {
+export function verkeerOordeel(lijst, alarm, aisBron = null) {
+  // AIS uit: wat SignalK nog aan schepen en dreigingen heeft, zijn spoken
+  if (aisBron && aisBron.aan === false) return { niveau: 'opletten', kop: 'Let op', tekst: 'AIS staat uit', mmsi: null };
   const dreigingen = (alarm && alarm.dreigingen) || [];
   if (dreigingen.length) {
     // het ergste schip, bij gelijk niveau de kleinste CPA (binnen de straal: de afstand)
@@ -469,9 +472,13 @@ export function maakTekenaar(teken, { minMs = 1000, nu = () => Date.now(), later
 // Schepen dichtbij (B2): per schip een stip (alarm/opletten/veilig), de naam,
 // de afstand nu, de dichtste nadering (alleen als het schip nadert) en over hoe
 // lang. Een dreiging van de Pi krijgt .ais-threat: tik = gezien.
-export function renderAis(list, doc = document, threatMmsi = null) {
+export function renderAis(list, doc = document, threatMmsi = null, aisBron = null) {
   const el = doc.getElementById('aisTable');
   if (!el) return;
+  if (aisBron && aisBron.aan === false) {
+    el.innerHTML = '<div class="ais-empty ais-uit">AIS staat uit</div>';
+    return;
+  }
   if (!list || !list.length) {
     el.innerHTML = '<div class="ais-empty">geen schepen</div>';
     return;
@@ -536,8 +543,9 @@ export function autoBereik(ais) {
 // kaart gedraaid zodat de boeg boven staat. De schepen liggen op ware posities,
 // dus de pijl en het draaien gebruiken de ware koers = kompaskoers + afwijking.
 // Geen kompaskoers: noord boven, Maui als rondje.
-export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null, koersBoven = false, nadering = null } = {}) {
+export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null, koersBoven = false, nadering = null, aisBron = null, tik = 0 } = {}) {
   const cx = size / 2, cy = size / 2, R = size / 2 - 34;
+  if (aisBron && aisBron.aan === false) return aisUitSvg(cx, cy, aisBron);
   if (!self || self.lat == null || self.lon == null) {
     return `<text x="${cx}" y="${cy}" fill="#7c8ba0" font-size="16" text-anchor="middle">geen GPS-positie</text>`;
   }
@@ -660,10 +668,34 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
                          : `x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}"`;
       svg += `<text ${plek} class="${d ? 'shl dreig' : 'shl'}">${escapeHtml(naam)}</text>`;
     });
+  if (aisBron && aisBron.aan === true && !ships.length) svg += radarVeeg(cx, cy, R, tik);
   svg += heeftKoers
     ? `<g transform="rotate(${+pijl.toFixed(1)} ${cx} ${cy})"><path d="M${cx} ${cy - 11} l7 18 h-14 z" class="selfm"/></g>`
     : `<circle cx="${cx}" cy="${cy}" r="6" class="selfm"/>`;
   return svg;
+}
+
+// AIS uit (Pim, 04-12-2026: "een nette errormelding in het midden"). De Pi
+// beslist dat aan het eigen bericht van de transponder (signalk.ais_bron).
+const uurMin = (t) => new Date(t * 1000).toTimeString().slice(0, 5);
+function aisUitSvg(cx, cy, bron) {
+  const sub = getal(bron.sinds) ? `Geen bericht van de AIS sinds ${uurMin(bron.sinds)}` : 'Nog geen bericht van de AIS';
+  return `<rect x="${cx - 175}" y="${cy - 52}" width="350" height="104" rx="14" class="ais-uit-vak"/>` +
+    `<text x="${cx}" y="${cy - 2}" text-anchor="middle" class="ais-uit-kop">AIS staat uit</text>` +
+    `<text x="${cx}" y="${cy + 28}" text-anchor="middle" class="ais-uit-sub">${sub}</text>`;
+}
+
+// AIS aan, maar niemand in de buurt: een radarstraal, "dat je toch weet: het
+// werkt" (Pim). Geen CSS-animatie (zuinig): 30 graden per tekenbeurt, en het
+// scherm tekent hooguit één keer per seconde. Komt er geen data, dan staat hij stil.
+function radarVeeg(cx, cy, R, tik) {
+  const hoek = ((tik % 12) + 12) % 12 * 30;
+  const punt = (g) => [cx + R * Math.sin(g * Math.PI / 180), cy - R * Math.cos(g * Math.PI / 180)]
+    .map(v => v.toFixed(1));
+  const [x0, y0] = punt(hoek - 30), [x1, y1] = punt(hoek);
+  return `<path d="M${cx} ${cy} L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z" class="veeg"/>` +
+    `<line x1="${cx}" y1="${cy}" x2="${x1}" y2="${y1}" class="veeglijn"/>` +
+    `<text x="${cx}" y="${cy + 44}" text-anchor="middle" class="veeg-tekst">AIS aan · niemand in de buurt</text>`;
 }
 
 // De kaarten tekenen álle schepen als de Pi die levert (aan boord), anders de
@@ -691,17 +723,20 @@ export function zetSvg(el, svg) {
   return true;
 }
 
-export function verkeerTekst(n, bereik) {
+export function verkeerTekst(n, bereik, aisBron = null) {
+  if (aisBron && aisBron.aan === false) return 'AIS uit';
   if (!n) return '';
   const tal = n === 1 ? '1 schip' : `${n} schepen`;
   return bereik == null ? tal : `${tal} · schaal ${bereik} NM`;
 }
 
+const veegTik = () => Math.floor(Date.now() / 1000);
+
 function renderAisMap(doc = document) {
   const el = doc.getElementById('aisMap');
   if (el) zetSvg(el, aisMapSvg(kaartSchepen(), _self, 620,
     { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven,
-      nadering: _oordeel && _oordeel.mmsi }));
+      nadering: _oordeel && _oordeel.mmsi, aisBron: _aisBron, tik: veegTik() }));
 }
 
 function renderAisMini(doc = document) {
@@ -710,15 +745,15 @@ function renderAisMini(doc = document) {
   const schepen = kaartSchepen();
   zetSvg(el, aisMapSvg(schepen, _self, 560,
     { namen: 10, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven,
-      nadering: _oordeel && _oordeel.mmsi }));
+      nadering: _oordeel && _oordeel.mmsi, aisBron: _aisBron, tik: veegTik() }));
   const n = doc.getElementById('verkeerN');
-  if (n) n.textContent = verkeerTekst(schepen.length, _kaartBereik);
+  if (n) n.textContent = verkeerTekst(schepen.length, _kaartBereik, _aisBron);
   toonOordeel(doc);
 }
 
 // Het oordeel boven de kaart, over álle schepen die de kaart kent (niet alleen de
 // lijst): een schip op ramkoers kan de vijftiende dichtstbijzijnde zijn.
-function herOordeel() { _oordeel = verkeerOordeel(kaartSchepen(), _alarm); }
+function herOordeel() { _oordeel = verkeerOordeel(kaartSchepen(), _alarm, _aisBron); }
 
 function toonOordeel(doc = document) {
   const el = doc.getElementById('verkeerOordeel');
@@ -1338,7 +1373,7 @@ function processAis() {
   const extra = [...dreigingen, ...(oordeelSchip ? [oordeelSchip] : [])]
     .filter((d, i, a) => !list.some(x => x.mmsi === d.mmsi) && a.findIndex(y => y.mmsi === d.mmsi) === i);
   list = [...extra, ...list];
-  renderAis(list, document, dreigingNiveaus(_alarm));
+  renderAis(list, document, dreigingNiveaus(_alarm), _aisBron);
   updateAlarmUi(_alarm);
   renderAisMini();
   if (_aisMapOpen) renderAisMap();
@@ -1432,6 +1467,7 @@ function connect() {
     if (data.boat) applyBoat(data.boat);
     if (data.instellingen) { _settings = data.instellingen; window.__settings = _settings; }
     if ('alarm' in data) _alarm = data.alarm;
+    if ('ais_bron' in data) _aisBron = data.ais_bron;
     if (data.ais) _lastAis = data.ais;
     if (data.ais || 'alarm' in data) processAis();
     if (data.total_solar_w != null || data.victron) applyVictron(data.victron, data.total_solar_w);
@@ -1478,6 +1514,7 @@ async function cloudTick() {
     if (nu.reading) applyReading(nu.reading);
     if (nu.boat) applyBoat(nu.boat);
     if ('alarm' in nu) _alarm = nu.alarm;
+    if ('ais_bron' in nu) _aisBron = nu.ais_bron;
     if (nu.ais) applyAisFromCloud(nu.ais);
     if (nu.wachters) { _wachters = nu.wachters; renderWachters(); }
     if (nu.victron || nu.total_solar_w != null) {
