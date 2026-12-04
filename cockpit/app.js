@@ -1398,7 +1398,8 @@ export function setSetting(key, value) {
       .then(r => r.json()).then(s => { _settings = s; if (typeof window !== 'undefined') window.__settings = s; })
       .catch(() => {});
   }, 400);
-  if (key === 'screen_brightness') fetch('/api/screen/brightness/' + value, { method: 'POST' }).catch(() => {});
+  // De helderheid zet de Pi zelf bij het opslaan: overdag de dagstand, 's nachts
+  // de nachtstand (nacht.py). Zo verzet de dagschuif in de nacht het scherm niet.
 }
 // Bevestigen en snoozen gaan naar de Pi: ze gelden dan ook voor de telefoon.
 const alarmPost = (pad, body) => fetch(`/api/alarm/${pad}`, {
