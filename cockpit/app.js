@@ -152,7 +152,7 @@ export function wachterTekst(wachters, { alarmAan = true, ankerActief = false } 
     const w = oren[0];
     const vol = w.volume == null ? null : Math.round(w.volume * 100);
     if (vol != null && vol < 50) {
-      return { tekst: `oor · ${w.naam} luistert · VOLUME ${vol}%`, klasse: 'let' };
+      return { tekst: `oor · ${w.naam} luistert · VOLUME ${vol}%`, klasse: 'let', kort: `${vol}%` };
     }
     return { tekst: `oor · ${w.naam} luistert${vol != null ? ` · ${vol}%` : ''}`, klasse: 'goed' };
   }
@@ -223,18 +223,20 @@ export function applyBoat(b, doc = document) {
   set('logNm', b.log_nm == null ? '–' : `${Math.round(b.log_nm)}<small>nm</small>`);
   set('cog', b.cog_deg == null ? '–' : `${Math.round(b.cog_deg)}°`);
 
-  // Drinkwatertank (STR-2). De regel blijft verborgen tot er ooit een stand
-  // binnenkwam; valt de gever daarna weg, dan blijft hij staan met een streepje.
+  // Drinkwatertank (STR-2). Het vak staat er altijd (Pim: "Als die niet
+  // verbonden is, wil ik dat er staat dat de watertanksensor offline is").
+  // Geen stand = de gever is niet op de bus, of zijn laatste stand is ouder dan
+  // 10 minuten (signalk.extract_water).
   const waterRow = doc.getElementById('waterRow');
   if (waterRow) {
-    if (b.water_pct != null) waterRow.hidden = false;
-    if (!waterRow.hidden) {
-      const pct = b.water_pct;
-      set('waterPct', pct == null ? '–' : `${Math.round(pct)}%`);
-      set('waterL', b.water_l == null ? '' : `${b.water_l}<small>L</small>`);
-      const bar = doc.getElementById('waterBar');
-      if (bar) bar.style.width = `${pct == null ? 0 : Math.round(pct)}%`;
-    }
+    const pct = b.water_pct;
+    const offline = pct == null;
+    waterRow.hidden = false;
+    if (waterRow.classList) waterRow.classList.toggle('offline', offline);
+    set('waterPct', offline ? 'Watertanksensor offline' : `${Math.round(pct)}%`);
+    set('waterL', offline || b.water_l == null ? '' : `${b.water_l}<small>L</small>`);
+    const bar = doc.getElementById('waterBar');
+    if (bar) bar.style.width = `${offline ? 0 : Math.round(pct)}%`;
   }
 
   // expose GPS position for the weather buttons + AIS radar (fallback if absent)
@@ -305,9 +307,11 @@ export function volgendBereik(huidig, auto, richting) {
   const nu = huidig ?? auto;
   if (richting > 0) {
     const kleiner = BEREIKEN.filter(b => b < nu);
-    return kleiner.length ? kleiner[kleiner.length - 1] : BEREIKEN[0];
+    if (kleiner.length) return kleiner[kleiner.length - 1];
+    return huidig == null ? null : BEREIKEN[0];      // niets om in te zoomen
   }
   const groter = BEREIKEN.find(b => b > nu);
+  if (huidig != null && nu >= auto) return groter ?? nu;   // met de hand al ruimer dan nodig: verder uit
   return groter == null || groter >= auto ? null : groter;
 }
 
@@ -380,43 +384,74 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
   const vrij = (v) => vakken.every(w => v.x1 < w.x0 || v.x0 > w.x1 || v.y1 < w.y0 || v.y0 > w.y1);
   geplaatst.filter(p => p.d || (p.i < namen && !p.ver))
     .sort((a, b) => (b.d - a.d) || (a.i - b.i))
-    .forEach(({ s, x, y, d }) => {
+    .forEach(({ s, x, y, d, ver }) => {
       const naam = String(s.name || '');
-      const v = { x0: x + 5, x1: x + 7 + naam.length * 6, y0: y - 8, y1: y + 4 };
+      const breed = 2 + naam.length * 6;
+      // op de rechterrand (buiten bereik) de naam naar binnen, anders valt hij van de kaart
+      const links = ver && x > cx;
+      const v = links ? { x0: x - 5 - breed, x1: x - 5, y0: y - 8, y1: y + 4 }
+                      : { x0: x + 5, x1: x + 5 + breed, y0: y - 8, y1: y + 4 };
       if (!d && !vrij(v)) return;
       vakken.push(v);
-      svg += `<text x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}" class="${d ? 'shl dreig' : 'shl'}">${escapeHtml(naam)}</text>`;
+      const plek = links ? `x="${(x - 6).toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="end"`
+                         : `x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}"`;
+      svg += `<text ${plek} class="${d ? 'shl dreig' : 'shl'}">${escapeHtml(naam)}</text>`;
     });
   const hd = self.heading_deg || 0;
   svg += `<g transform="rotate(${hd} ${cx} ${cy})"><path d="M${cx} ${cy - 11} l7 18 h-14 z" class="selfm"/></g>`;
   return svg;
 }
 
-// De kaarten tekenen álle schepen als de Pi die levert (aan boord); op de
-// website alleen de gepubliceerde lijst. Dreigingen van het Pi-alarm rood.
-function kaartSchepen() { return _kaartAis || _lastAis || []; }
+// De kaarten tekenen álle schepen als de Pi die levert (aan boord), anders de
+// lijst uit de websocket of de website. Een dreiging van het Pi-alarm die daar
+// (nog) niet in staat -- op de website buiten de 40, of vlak na een nieuw alarm
+// -- komt er altijd bij: wat alarm geeft, moet op de kaart staan.
+export function kaartLijst(kaart, lijst, dreigingen) {
+  const basis = kaart || lijst || [];
+  const er = new Set(basis.map(s => s.mmsi));
+  const extra = (dreigingen || []).filter(t => t && t.lat != null && t.lon != null && !er.has(t.mmsi));
+  return extra.length ? basis.concat(extra) : basis;
+}
+function kaartSchepen() { return kaartLijst(_kaartAis, _lastAis, _alarm && _alarm.dreigingen); }
 function dreigingMmsi() {
-  return new Set(((_alarm && _alarm.dreigingen) || []).map(t => t.mmsi));
+  return new Set(((_alarm && _alarm.dreigingen) || []).map(t => t.mmsi).filter(m => m != null));
+}
+
+// Alleen in de pagina zetten als de tekening echt anders is: de websocket komt
+// ~2,4 keer per seconde, de schepen veranderen hooguit elke 15 s. Elke keer de
+// hele SVG vervangen kostte de kiosk merkbaar rekenwerk (gemeten 04-12-2026).
+export function zetSvg(el, svg) {
+  if (el._svg === svg) return false;
+  el.innerHTML = svg;
+  el._svg = svg;
+  return true;
+}
+
+export function verkeerTekst(n, bereik) {
+  if (!n) return '';
+  const tal = n === 1 ? '1 schip' : `${n} schepen`;
+  return bereik == null ? tal : `${tal} · schaal ${bereik} NM`;
 }
 
 function renderAisMap(doc = document) {
   const el = doc.getElementById('aisMap');
-  if (el) el.innerHTML = aisMapSvg(kaartSchepen(), _self, 620,
-    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik });
+  if (el) zetSvg(el, aisMapSvg(kaartSchepen(), _self, 620,
+    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik }));
 }
 
 function renderAisMini(doc = document) {
   const el = doc.getElementById('aisMini');
   if (!el) return;
   const schepen = kaartSchepen();
-  el.innerHTML = aisMapSvg(schepen, _self, 280,
-    { namen: 5, dreigingen: dreigingMmsi(), bereik: _kaartBereik });
+  zetSvg(el, aisMapSvg(schepen, _self, 560,
+    { namen: 10, dreigingen: dreigingMmsi(), bereik: _kaartBereik }));
   const n = doc.getElementById('verkeerN');
-  if (n) n.textContent = schepen.length ? `${schepen.length} schepen` : '';
+  if (n) n.textContent = verkeerTekst(schepen.length, _kaartBereik);
 }
 
-// Aan boord: elke 5 s alle schepen ophalen. Mislukt dat, dan blijft de laatste
-// lijst staan (of de 40 uit de websocket).
+// Aan boord: elke 15 s alle schepen ophalen (zo vaak ververst de Pi ze ook).
+// Mislukt dat, dan blijft de laatste lijst staan; nieuwe dreigingen komen via de
+// websocket toch meteen op de kaart (kaartLijst).
 async function haalKaartAis() {
   try {
     const r = await fetch('/api/ais/kaart', { cache: 'no-store' });
@@ -425,6 +460,34 @@ async function haalKaartAis() {
     renderAisMini();
     if (_aisMapOpen) renderAisMap();
   } catch (e) { /* Pi even weg: laatste stand blijft */ }
+}
+
+// + en − en de tik op het Verkeer-vak. open = het grote Verkeer-scherm, of null
+// als dat er niet is (de publieke website): dan werken + en − gewoon, en is het
+// vak zelf geen knop.
+export function koppelVerkeer(doc, open) {
+  const kaart = doc.getElementById('verkeerCard');
+  if (kaart && open) {
+    if (kaart.classList) kaart.classList.add('klikbaar');
+    kaart.addEventListener('click', (e) => {
+      // een tik op, naast of tussen de knoppen is geen tik op de kaart
+      if (e && e.target && e.target.closest && e.target.closest('.verkeer-zoom')) return;
+      open();
+    });
+  }
+  const zoom = (richting) => (e) => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    _kaartBereik = volgendBereik(_kaartBereik, autoBereik(kaartSchepen()), richting);
+    try {
+      if (_kaartBereik == null) localStorage.removeItem('maui.verkeerBereik');
+      else localStorage.setItem('maui.verkeerBereik', String(_kaartBereik));
+    } catch (err) { /* geen opslag: alleen deze sessie */ }
+    renderAisMini(doc);
+    if (_aisMapOpen) renderAisMap(doc);
+  };
+  const zp = doc.getElementById('verkeerPlus'), zm = doc.getElementById('verkeerMin');
+  if (zp) zp.addEventListener('click', zoom(+1));
+  if (zm) zm.addEventListener('click', zoom(-1));
 }
 
 // wind-speed sparkline over the last ~30 min (from /api/wind: [[ts, aws_kn], ...])
@@ -993,15 +1056,24 @@ function updateAlarmUi(alarm) {
   }
 }
 
+// Het oor als icoon in de statusbalk (Pim, 04-12-2026: de pil linksonder kostte
+// een hele rij). De kleur zegt het: groen luistert, oranje zacht (met het volume
+// ernaast), rood knipperend = niemand luistert terwijl er iets te bewaken valt.
+const OOR_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9a5.5 5.5 0 0 1 11 0c0 3.2-2.6 4.2-3.2 6.6-.5 2.1-1.8 3.9-4 3.9-1.6 0-2.8-1-2.8-2.4"/><path d="M9.6 9.4a2.4 2.4 0 0 1 4.8 0c0 1.4-1.2 1.9-1.7 2.8"/></svg>';
+export function toonOor(chip, w) {
+  chip.innerHTML = OOR_SVG + (w.kort ? `<b>${escapeHtml(w.kort)}</b>` : '');
+  chip.title = w.tekst;
+  if (chip.setAttribute) chip.setAttribute('aria-label', w.tekst);
+  chip.className = `oor-chip ${w.klasse}`;
+}
+
 function renderWachters(doc = document) {
   const chip = doc.getElementById('oorChip');
   if (!chip) return;
-  const w = wachterTekst(_wachters, {
+  toonOor(chip, wachterTekst(_wachters, {
     alarmAan: !_settings || _settings.alarm_enabled !== false,
     ankerActief: !!(_anker && _anker.actief),
-  });
-  chip.textContent = w.tekst;
-  chip.className = `oor-chip ${w.klasse}`;
+  }));
 }
 
 // Called by the Instellingen sliders: apply live, persist (debounced), side-effects.
@@ -1148,30 +1220,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       refreshWind();
       setInterval(refreshWind, 10000);
       haalKaartAis();
-      setInterval(haalKaartAis, 5000);
+      setInterval(haalKaartAis, 15000);
     }
     // AIS radar map (own ships-around-me view)
     const vb = document.getElementById('verkeerBtn');
     const aisOv = document.getElementById('aisMapOverlay');
+    const openVerkeer = aisOv
+      ? () => { _aisMapOpen = true; renderAisMap(); aisOv.style.display = 'flex'; }
+      : null;
+    koppelVerkeer(document, openVerkeer);
     if (vb && aisOv) {
-      const openVerkeer = () => { _aisMapOpen = true; renderAisMap(); aisOv.style.display = 'flex'; };
       vb.addEventListener('click', openVerkeer);
-      const vk = document.getElementById('verkeerCard');
-      if (vk) vk.addEventListener('click', openVerkeer);
-      // + en - voor de schaal; niet doorklikken naar het grote scherm
-      const zoom = (richting) => (e) => {
-        e.stopPropagation();
-        _kaartBereik = volgendBereik(_kaartBereik, autoBereik(kaartSchepen()), richting);
-        try {
-          if (_kaartBereik == null) localStorage.removeItem('maui.verkeerBereik');
-          else localStorage.setItem('maui.verkeerBereik', String(_kaartBereik));
-        } catch (err) { /* geen opslag: alleen deze sessie */ }
-        renderAisMini();
-        if (_aisMapOpen) renderAisMap();
-      };
-      const zp = document.getElementById('verkeerPlus'), zm = document.getElementById('verkeerMin');
-      if (zp) zp.addEventListener('click', zoom(+1));
-      if (zm) zm.addEventListener('click', zoom(-1));
       const ac = document.getElementById('aisMapClose');
       if (ac) ac.addEventListener('click', () => { _aisMapOpen = false; aisOv.style.display = 'none'; });
     }
