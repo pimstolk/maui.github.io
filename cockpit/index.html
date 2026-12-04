@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Maui · Cockpit</title>
-<link rel="stylesheet" href="styles.css?v=725d95ea">
+<link rel="stylesheet" href="styles.css?v=c9c2af52">
 </head>
 <body>
 <div id="staleBanner" style="display:flex;position:fixed;top:0;left:0;right:0;z-index:50;
@@ -68,42 +68,50 @@
     </div>
   </header>
 
-  <!-- HET DASHBOARD (04-12-2026, Pim): links Vaart en Wind, daaronder Accu en
-       Energie; in het midden Verkeer, twee rijen hoog; rechts Schepen en Opbrengst.
+  <!-- HET DASHBOARD (B2, 04-12-2026, Pim: "Schepen eerst", met alle gegevens van
+       het oude scherm): links Verkeer over de hele hoogte, met het oordeel erboven;
+       midden Schepen dichtbij en Vaart; rechts Wind, Energie en drie kleine vakken.
        De plek van elk vak staat in styles.css (.dash, grid-template-areas). -->
   <section class="dash">
 
-    <!-- Vaart: diepte, snelheid, koers, roer en temperaturen (was Diepte & Vaart
-         plus Koers & Grondsnelheid) -->
+    <!-- Verkeer: alle AIS-schepen rond Maui (tik = het grote Verkeer-scherm) -->
+    <div class="card verkeer-card" id="verkeerCard" role="button" title="Groot verkeersscherm">
+      <div class="accentline"></div>
+      <div class="head"><div class="ic" style="background:rgba(43,213,118,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="#2bd576" stroke-width="1.6"/><path d="M12 12l5-3" stroke="#2bd576" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="1.7" fill="#2bd576"/></svg></div><div class="t">Verkeer</div><span class="verkeer-n" id="verkeerN"></span></div>
+      <div class="verkeer-oordeel veilig" id="verkeerOordeel"><b>–</b><span></span></div>
+      <div class="verkeer-wrap"><svg id="aisMini" class="ais-svg" viewBox="0 0 560 560" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="verkeer-zoom"><button id="verkeerKoers" type="button" class="orient" aria-label="Noord boven of koers boven" title="Noord boven · tik voor koers boven">N↑</button><button id="verkeerMin" type="button" aria-label="Verder kijken">−</button><button id="verkeerPlus" type="button" aria-label="Inzoomen">+</button></div>
+    </div>
+
+    <!-- Schepen dichtbij: nu, de dichtste nadering (CPA) en over hoe lang -->
+    <div class="card alt ais-card">
+      <div class="accentline"></div>
+      <div class="head"><div class="ic" style="background:rgba(73,182,255,.12)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 17l8 4 8-4M5 13l7 3 7-3M12 3v11M7 9l5 2 5-2" stroke="#49b6ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="t">Schepen dichtbij</div></div>
+      <div class="ais-kop" aria-hidden="true"><span></span><span>naam</span><span>nu</span><span>cpa</span><span>over</span></div>
+      <div class="ais-table" id="aisTable"><div class="ais-empty">—</div></div>
+    </div>
+
+    <!-- Vaart: snelheid, koers, diepte, roer en de log -->
     <div class="card alt vaart-card">
       <div class="accentline"></div>
       <div class="head"><div class="t">Vaart</div></div>
-      <div class="boatside">
-        <div class="bigstat" id="depthTile">
-          <div class="bn" id="depth">–</div>
-          <div class="bk">Diepte onder kiel</div>
-        </div>
-        <div class="temp-row">
-          <div class="bigstat"><div class="bn small" id="stw">–</div><div class="bk">Door water</div></div>
-          <div class="bigstat"><div class="bn small" id="sog">–</div><div class="bk">Over grond</div></div>
-        </div>
-        <div class="temp-row">
-          <div class="bigstat"><div class="bn small" id="hdg">–</div><div class="bk">Kompaskoers</div></div>
-          <div class="bigstat"><div class="bn small" id="rudder">–</div><div class="bk">Roer</div></div>
-        </div>
-        <div class="temp-row">
-          <div class="bigstat"><div class="bn small" id="engTemp">–</div><div class="bk">Motorruimte</div></div>
-          <div class="bigstat"><div class="bn small" id="exhTemp">–</div><div class="bk">Uitlaat</div></div>
-        </div>
+      <div class="vaart-raster">
+        <div class="bigstat"><div class="bn" id="sog">–</div><div class="bk">Over grond</div></div>
+        <div class="bigstat"><div class="bn" id="stw">–</div><div class="bk">Door water</div></div>
+        <div class="bigstat"><div class="bn small" id="hdg">–</div><div class="bk">Kompaskoers</div></div>
+        <div class="bigstat"><div class="bn small" id="cog">–</div><div class="bk">Koers o.d. grond</div></div>
+        <div class="bigstat" id="depthTile"><div class="bn small" id="depth">–</div><div class="bk">Diepte onder kiel</div></div>
+        <div class="bigstat"><div class="bn small" id="rudder">–</div><div class="bk">Roer</div></div>
       </div>
+      <div class="vaart-voet"><span>Log totaal</span><span class="n" id="logNm">–</span></div>
     </div>
 
-    <!-- CENTER: wind compass rose -->
-    <div class="card center wind-card">
+    <!-- Wind: kleine roos (schijnbaar), ernaast de ware wind en de laatste 30 min -->
+    <div class="card wind-card">
       <div class="accentline"></div>
-      <div class="head"><div class="t">Wind & Koers</div></div>
-      <div class="wind-area">
-      <div class="rosewrap">
+      <div class="head"><div class="t">Wind</div><span class="wind-trend" id="windTrendTxt"></span></div>
+      <div class="wind-b2">
+        <div class="rosewrap">
         <svg class="windrose" viewBox="0 0 300 300">
           <defs>
             <radialGradient id="roseBg" cx="50%" cy="50%" r="50%">
@@ -152,88 +160,48 @@
           <text x="150" y="172" class="aws-unit">knopen schijnbaar</text>
           <text x="150" y="214" class="awa-lbl" id="awaLabel">—</text>
         </svg>
-      </div>
-      <div class="wind-chart">
-        <div class="wc-head"><span class="wc-titel">Windsnelheid · 30 min</span><span class="wc-vals"><span class="wc-nu">nu <b id="awsNow" class="wc-now">–</b> · </span>min <span id="windMin">–</span> · max <span id="windMax">–</span> kn</span></div>
-        <div class="wc-plot">
-          <svg id="windTrend" viewBox="0 0 300 150" preserveAspectRatio="none"></svg>
-          <span class="wc-ax wc-ax-top" id="windAxTop">–</span>
-          <span class="wc-ax wc-ax-mid" id="windAxMid">–</span>
-          <span class="wc-ax wc-ax-bot">0</span>
+        </div>
+        <div class="wind-info">
+          <div class="ware"><b id="tws">–</b><small>kn waar</small><span class="twd" id="twd"></span></div>
+          <div class="schijn">schijnbaar <b id="awsNow">–</b> kn · <span id="awaTekst">—</span></div>
+          <div class="wind-spark"><svg id="windTrend" viewBox="0 0 300 150" preserveAspectRatio="none" role="img" aria-label="Windsnelheid laatste 30 minuten"></svg></div>
+          <div class="wind-mm">30 min · min <span id="windMin">–</span> · max <span id="windMax">–</span> kn</div>
         </div>
       </div>
-      </div>
-      <div class="readouts mini">
-        <div class="ro"><div class="n small" id="cog">–</div><div class="k">Koers o.d. grond</div></div>
-        <div class="ro"><div class="n small" id="logNm">–</div><div class="k">Log totaal</div></div>
-      </div>
     </div>
 
-    <!-- Verkeer: alle AIS-schepen rond Maui (tik = het grote Verkeer-scherm) -->
-    <div class="card verkeer-card" id="verkeerCard" role="button" title="Groot verkeersscherm">
-      <div class="accentline"></div>
-      <div class="head"><div class="ic" style="background:rgba(43,213,118,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="#2bd576" stroke-width="1.6"/><path d="M12 12l5-3" stroke="#2bd576" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="1.7" fill="#2bd576"/></svg></div><div class="t">Verkeer</div><span class="verkeer-n" id="verkeerN"></span></div>
-      <div class="verkeer-wrap"><svg id="aisMini" class="ais-svg" viewBox="0 0 560 560" preserveAspectRatio="xMidYMid meet"></svg></div>
-      <div class="verkeer-zoom"><button id="verkeerKoers" type="button" class="orient" aria-label="Noord boven of koers boven" title="Noord boven · tik voor koers boven">N↑</button><button id="verkeerMin" type="button" aria-label="Verder kijken">−</button><button id="verkeerPlus" type="button" aria-label="Inzoomen">+</button></div>
-    </div>
-
-    <!-- AIS: nearby ships -->
-    <div class="card alt ais-card">
-      <div class="accentline"></div>
-      <div class="head"><div class="ic" style="background:rgba(73,182,255,.12)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 17l8 4 8-4M5 13l7 3 7-3M12 3v11M7 9l5 2 5-2" stroke="#49b6ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="t">Schepen dichtbij (AIS)</div></div>
-      <div class="ais-table" id="aisTable"><div class="ais-empty">—</div></div>
-    </div>
-
-    <div class="card battery-card">
-      <div class="accentline" style="background:linear-gradient(90deg,transparent,var(--battery),transparent)"></div>
-      <div class="head"><div class="ic" style="background:rgba(43,213,118,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="2.5" y="7" width="16" height="10" rx="2" stroke="#2bd576" stroke-width="1.8"/><rect x="19" y="10" width="2.6" height="4" rx="1" fill="#2bd576"/><path d="M7 12h2.4M8.2 10.8v2.4" stroke="#2bd576" stroke-width="1.6" stroke-linecap="round"/><path d="M13.6 12h2.4" stroke="#2bd576" stroke-width="1.6" stroke-linecap="round"/></svg></div><div class="t">Accu</div></div>
-      <div class="gauge-mini">
-        <div class="gauge" data-color="battery">
-          <svg viewBox="0 0 200 200"><circle class="track" cx="100" cy="100" r="86"/><circle class="arc" cx="100" cy="100" r="86"/></svg>
-          <div class="val"><div><span class="big" id="soc">–</span><span class="unit">%</span></div><div class="lbl" id="stageName">—</div></div>
-        </div>
-      </div>
-      <div class="readouts mini">
-        <div class="ro"><div class="n small" id="battV">–</div><div class="k">Volt</div></div>
-        <div class="ro"><div class="n small" id="battA">–</div><div class="k">Laden A</div></div>
-      </div>
-    </div>
-
-    <!-- Energie: zon, dynamo, wat er vandaag naar de accu ging, en de drinkwatertank
-         (was vier losse vakken). Zonder watergever: "Watertanksensor offline". -->
+    <!-- Energie: accu, welk paneel het meest levert, dynamo, vandaag, 24 uur -->
     <div class="card energie-card">
       <div class="accentline"></div>
-      <div class="head"><div class="ic" style="background:rgba(255,194,75,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#ffc24b" stroke-width="1.8"/><path d="M12.6 7l-2.4 5.3h3L11.4 17" stroke="#ffc24b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="t">Energie</div></div>
-      <div class="en-rows">
-        <div class="en-row zon">
-          <span class="en-k">Zon</span>
-          <span class="en-v"><b id="totalSolar">–</b><small>W</small></span>
-          <span class="en-d">Renogy <b id="pvPower">–</b> · Victron <b id="vicSolar">–</b></span>
-        </div>
-        <div class="en-row dyn">
-          <span class="en-k">Dynamo</span>
-          <span class="en-v"><b id="altPower">–</b><small>W</small></span>
-          <span class="en-d"><span id="altV">–</span> · <span id="altA">–</span></span>
-        </div>
-        <div class="en-row vandaag">
-          <span class="en-k">Naar accu vandaag</span>
-          <span class="en-v"><b id="ahToday">–</b><small>Ah</small></span>
-          <span class="en-d"><span id="whToday">–</span> · piek <span id="peakW">–</span></span>
-        </div>
-        <div class="en-row water" id="waterRow">
-          <span class="en-k"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 3.5c3.2 4 5.5 7.1 5.5 10a5.5 5.5 0 0 1-11 0c0-2.9 2.3-6 5.5-10z" stroke="#49b6ff" stroke-width="1.8" stroke-linejoin="round"/></svg> Drinkwater</span>
-          <span class="en-v"><span class="water-l" id="waterL"></span><span class="water-pct" id="waterPct">–</span></span>
-          <span class="en-d water-bar"><span class="water-fill" id="waterBar"></span></span>
-        </div>
+      <div class="head"><div class="ic" style="background:rgba(255,194,75,.12)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#ffc24b" stroke-width="1.8"/><path d="M12.6 7l-2.4 5.3h3L11.4 17" stroke="#ffc24b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="t">Energie</div><span class="en-stage" id="stageName">—</span></div>
+      <div class="en-accu"><span class="en-soc"><b id="soc">–</b><small>%</small></span><span class="en-acc" id="battV">–</span><span class="en-acc laad" id="battA">–</span></div>
+      <div class="zon-race">
+        <div class="zr vic"><span class="zr-k">Victron</span><span class="zr-bar"><i id="zonVicBar"></i></span><span class="zr-w"><b id="vicSolar">–</b><small>W</small></span></div>
+        <div class="zr ren"><span class="zr-k">Renogy</span><span class="zr-bar"><i id="zonRenBar"></i></span><span class="zr-w"><b id="pvPower">–</b><small>W</small></span></div>
+        <div class="zr-tekst"><span id="zonTekst">–</span><span>samen <b id="totalSolar">–</b> W</span></div>
       </div>
+      <div class="en-lijn dyn"><span class="en-k">Dynamo</span><span class="en-d"><b id="altPower">–</b> W · <span id="altV">–</span> · <span id="altA">–</span></span></div>
+      <div class="en-lijn"><span class="en-k">Naar accu vandaag</span><span class="en-d"><b id="ahToday">–</b> Ah · <span id="whToday">–</span> · piek <span id="peakW">–</span></span></div>
+      <svg id="trend" class="en-trend" viewBox="0 0 600 118" preserveAspectRatio="none" role="img" aria-label="Opbrengst laatste 24 uur: zon (amber) en dynamo (blauw)"></svg>
     </div>
 
-    <div class="card chart-card">
-      <div class="ch-head">
-        <div class="t">Opbrengst — 24 uur</div>
-        <div class="legend"><span><i style="background:var(--solar)"></i>Zon</span><span><i style="background:var(--alt)"></i>Dynamo</span></div>
+    <!-- Drie kleine vakken: motor en uitlaat, drinkwater (STR-2), barometer -->
+    <div class="klein-rij">
+      <div class="card klein motor-card geen" id="motorTile">
+        <div class="k">Motor · uitlaat</div>
+        <div class="kv" id="motorTekst">–</div>
+        <div class="kd"><span id="engTemp">–</span> · <span id="exhTemp">–</span></div>
       </div>
-      <svg id="trend" viewBox="0 0 600 118" preserveAspectRatio="none"></svg>
+      <div class="card klein water-card" id="waterRow">
+        <div class="k">Drinkwater</div>
+        <div class="kv"><span class="water-l" id="waterL"></span><span class="water-pct" id="waterPct">–</span></div>
+        <span class="water-bar"><span class="water-fill" id="waterBar"></span></span>
+      </div>
+      <div class="card klein baro-card geen" id="drukTile">
+        <div class="k">Barometer</div>
+        <div class="kv" id="druk">–</div>
+        <div class="kd">luchtdruk</div>
+      </div>
     </div>
   </section>
 </div>
@@ -250,6 +218,6 @@
   clock(); setInterval(clock,1000);
 </script>
 <script src="config.js"></script>
-<script type="module" src="app.js?v=83510cfb"></script>
+<script type="module" src="app.js?v=1d7ce60e"></script>
 </body>
 </html>

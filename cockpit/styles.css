@@ -157,21 +157,44 @@
 
   /* ===================== het dashboard: één raster ===================== */
   .app.combined { grid-template-rows: auto minmax(0,1fr); gap:14px; }
-  /* Pim, 04-12-2026: Zon, Dynamo, Naar accu vandaag en de watertank worden één vak
-     (Energie), Diepte en Koers één vak (Vaart), zodat Verkeer twee rijen hoog kan.
-     Op 1366: Vaart/Accu ~200, Wind/Energie ~265, Verkeer ~535, Schepen/Opbrengst
-     ~280 px. minmax(0, …): een breed kind mag een kolom niet oprekken. */
-  .dash { display:grid; gap:14px; min-height:0;
-    grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr) minmax(0,2.3fr) minmax(0,1.2fr);
-    grid-template-rows: minmax(0,1.18fr) minmax(0,1fr);
-    grid-template-areas: "vaart wind verkeer schepen" "accu energie verkeer opbrengst"; }
-  .dash > .vaart-card { grid-area:vaart; }
-  .dash > .wind-card { grid-area:wind; }
+  /* B2 (04-12-2026, Pim koos "Schepen eerst", met alle gegevens van het oude
+     scherm): Verkeer over de hele hoogte links; midden Schepen dichtbij en Vaart;
+     rechts Wind, Energie en drie kleine vakken. Op 1366: Verkeer ~540, midden
+     ~330, rechts ~430 px. Vier rijen, zodat midden en rechts elk hun eigen
+     verdeling hebben. minmax(0, …): een breed kind mag niets oprekken. */
+  .dash { display:grid; gap:12px; min-height:0;
+    grid-template-columns: minmax(0,5.4fr) minmax(0,3.3fr) minmax(0,4.3fr);
+    grid-template-rows: minmax(0,1.5fr) minmax(0,.42fr) minmax(0,1.7fr) minmax(0,1fr);
+    grid-template-areas: "verkeer schepen wind" "verkeer schepen energie" "verkeer vaart energie" "verkeer vaart klein"; }
   .dash > .verkeer-card { grid-area:verkeer; }
   .dash > .ais-card { grid-area:schepen; }
-  .dash > .battery-card { grid-area:accu; }
+  .dash > .vaart-card { grid-area:vaart; }
+  .dash > .wind-card { grid-area:wind; }
   .dash > .energie-card { grid-area:energie; }
-  .dash > .chart-card { grid-area:opbrengst; }
+  .dash > .klein-rij { grid-area:klein; }
+
+  /* Het oordeel boven de kaart: Veilig / Opletten / Alarm in één zin */
+  .verkeer-oordeel { margin:8px 14px 0; padding:7px 12px; border-radius:12px; display:flex;
+    align-items:baseline; gap:10px; font-size:15px; line-height:1.25; border:1px solid var(--line2);
+    min-width:0; }
+  .verkeer-oordeel b { font-size:19px; font-weight:700; flex:none; }
+  .verkeer-oordeel span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .verkeer-oordeel.veilig { background:rgba(43,213,118,.07); border-color:rgba(43,213,118,.28); }
+  .verkeer-oordeel.veilig b { color:var(--battery); }
+  .verkeer-oordeel.opletten { background:rgba(255,154,60,.10); border-color:rgba(255,154,60,.40); }
+  .verkeer-oordeel.opletten b { color:#ff9a3c; }
+  .verkeer-oordeel.alarm { background:rgba(255,93,99,.16); border-color:var(--danger); }
+  .verkeer-oordeel.alarm b { color:var(--danger); }
+  /* de naderingslijn: hoe het schip van het oordeel ten opzichte van ons beweegt */
+  .ais-svg .nad { fill:none; stroke:#ff9a3c; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+  .ais-svg .nad.stip { stroke-width:2; stroke-dasharray:6 6; opacity:.75; }
+  .ais-svg .nadc { fill:none; stroke:var(--txt); stroke-width:1.4; stroke-dasharray:3 4; opacity:.6; }
+  .ais-svg .nadp { fill:var(--bg); stroke:#ff9a3c; stroke-width:2.5; }
+  .ais-svg .nadl { fill:#ff9a3c; font-family:var(--num); font-size:14px; font-weight:700; }
+  .ais-svg .nad.dreig, .ais-svg .nadp.dreig { stroke:var(--danger); }
+  .ais-svg .nadl.dreig { fill:var(--danger); }
+  .ais-svg .sh.opl { fill:#ff9a3c; }
+  .ais-svg .sh.opl.ver { opacity:1; }          /* net als een dreiging nooit vaag */
   .verkeer-card { cursor:pointer; }
   .verkeer-card .head { padding-bottom:0; }
   .verkeer-n { margin-left:auto; font-family:var(--num); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
@@ -195,47 +218,87 @@
   .ais-svg .sh.ver { opacity:.45; }
   .ais-svg .sh.dreig.ver { opacity:1; }        /* een dreiging is nooit vaag */
 
-  /* Vaart: diepte groot, daaronder drie paren in een smalle kolom */
-  .vaart-card .boatside { gap:7px; padding:4px 12px 12px; }
-  .vaart-card .bigstat { padding:7px 4px; }
-  .vaart-card .bigstat .bn { font-size:40px; }
-  .vaart-card .bigstat .bn.small { font-size:22px; }
-  .vaart-card .bigstat .bn.small small { font-size:13px; }
-  .vaart-card .bigstat .bk { font-size:9px; letter-spacing:.08em; margin-top:4px;
+  /* Vaart: zes waarden in twee kolommen, de log eronder */
+  .vaart-raster { flex:1; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-auto-rows:minmax(0,1fr); gap:8px; padding:4px 12px 8px; }
+  .vaart-raster .bigstat { padding:6px 4px; display:flex; flex-direction:column; justify-content:center; min-width:0; }
+  .vaart-raster .bigstat .bn { font-size:30px; }
+  .vaart-raster .bigstat .bn.small { font-size:24px; }
+  .vaart-raster .bigstat .bn small { font-size:13px; }
+  .vaart-raster .bigstat .bk { font-size:9px; letter-spacing:.08em; margin-top:4px; color:var(--muted);
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .vaart-card .temp-row { gap:7px; }
+  .vaart-voet { display:flex; justify-content:space-between; padding:0 18px 12px; font-size:12px; color:var(--muted); }
+  .vaart-voet .n { font-family:var(--num); color:var(--txt); font-variant-numeric:tabular-nums; }
+  .vaart-voet .n small { font-size:10px; color:var(--muted); margin-left:2px; }
 
-  /* Energie: vier regels, elk een label, een groot getal en een detailregel */
-  .en-rows { flex:1; min-height:0; display:flex; flex-direction:column; gap:7px; padding:2px 12px 12px; }
-  .en-row { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) auto;
-    grid-template-rows:auto auto; align-content:center; column-gap:8px; row-gap:4px; padding:4px 12px;
-    border-radius:12px; background:rgba(255,255,255,.02); border:1px solid var(--line); border-left:3px solid var(--line2); }
-  .en-k { grid-column:1; grid-row:1; display:flex; align-items:center; gap:5px; min-width:0;
-    font-size:9.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); white-space:nowrap; overflow:hidden; }
-  .en-v { grid-column:2; grid-row:1 / span 2; align-self:center; font-family:var(--num);
-    font-variant-numeric:tabular-nums; font-size:28px; line-height:1; white-space:nowrap; }
-  .en-v b { font-weight:600; }
-  .en-v small { font-size:13px; color:var(--muted); margin-left:3px; }
-  .en-d { grid-column:1; grid-row:2; min-width:0; font-family:var(--num); font-size:12px; color:var(--muted);
-    font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .en-d b { font-weight:500; color:var(--txt); }
-  .en-d small { font-size:10px; margin-left:1px; }
-  .en-row.zon { border-left-color:var(--solar); }     .en-row.zon .en-v { color:var(--solar); }
-  .en-row.dyn { border-left-color:var(--alt); }       .en-row.dyn .en-v { color:var(--alt); }
-  .en-row.vandaag { border-left-color:var(--battery); } .en-row.vandaag .en-v { color:var(--battery); }
-  .en-row.water { border-left-color:#49b6ff; }
+  /* Energie: accu, de zonrace (welk paneel levert het meest), dynamo, vandaag, 24 uur */
+  .en-stage { margin-left:auto; font-size:12px; color:var(--muted); white-space:nowrap; }
+  .en-accu { display:flex; align-items:baseline; gap:14px; padding:0 18px 2px; font-family:var(--num);
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .en-soc b { font-size:32px; font-weight:600; color:var(--battery); }
+  .en-soc small { font-size:14px; color:var(--muted); margin-left:2px; }
+  .en-acc { font-size:15px; }
+  .en-acc small { font-size:11px; color:var(--muted); margin-left:2px; }
+  .en-acc.laad { color:var(--battery); }
+  .zon-race { display:flex; flex-direction:column; gap:5px; padding:4px 18px 2px; }
+  .zr { display:grid; grid-template-columns:58px minmax(0,1fr) 64px; align-items:center; gap:10px; font-size:13px; }
+  .zr-bar { display:block; height:12px; border-radius:5px; background:rgba(255,255,255,.06); overflow:hidden; }
+  .zr-bar i { display:block; height:100%; width:0; border-radius:5px; background:rgba(255,194,75,.42); }
+  .zr-bar i.wint { background:var(--solar); }
+  .zr-w { text-align:right; font-family:var(--num); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .zr-w b { font-size:16px; font-weight:600; }
+  .zr-w small { font-size:11px; color:var(--muted); margin-left:2px; }
+  .zr-tekst { display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); white-space:nowrap; }
+  .zr-tekst #zonTekst { color:var(--solar); font-weight:600; }
+  .zr-tekst b { font-family:var(--num); color:var(--txt); font-weight:500; }
+  .en-lijn { display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:6px 18px 0;
+    font-size:13px; min-width:0; }
+  .en-lijn .en-k { white-space:nowrap; }
+  .en-lijn .en-d { font-family:var(--num); font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .en-lijn .en-d b { color:var(--txt); font-weight:500; }
+  .en-lijn .en-d small { font-size:10px; margin-left:1px; }
+  .en-lijn.dyn .en-d b { color:var(--alt); }
+  .en-trend { display:block; flex:1; min-height:22px; width:calc(100% - 36px); margin:6px 18px 12px; }
 
-  /* De windgrafiek in het smallere Wind-vak: de kop naar de bovenhoeken (daar is
-     de roos smal), de grafiek zelf onderin; "nu" weg, dat staat groot in de roos */
-  @media (min-width: 821px) {
-    .wind-card .head .t { white-space:nowrap; }
-    .wind-card .wind-chart { top:0; height:auto; }
-    .wind-card .wc-plot { flex:none; height:104px; margin-top:auto; }
-    .wind-card .wc-nu { display:none; }
-    .wind-card .wc-head { font-size:9px; letter-spacing:.08em; align-items:flex-start; line-height:1.3; }
-    .wind-card .wc-titel { max-width:76px; }
-    .wind-card .wc-vals { white-space:normal; max-width:64px; text-align:right; }
-  }
+  /* Drie kleine vakken: Motor · uitlaat, Drinkwater, Barometer */
+  .klein-rij { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; min-height:0; min-width:0; }
+  .card.klein { padding:10px 12px; gap:3px; border-radius:14px; border-left:3px solid var(--line2); min-width:0; }
+  .klein .k { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .klein .kv { font-size:20px; font-weight:700; line-height:1.15; min-width:0; }
+  .klein .kd { margin-top:auto; font-family:var(--num); font-size:13px; color:var(--muted); white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
+  .klein .kd small { font-size:10px; margin-left:1px; }
+  .motor-card.ok { border-left-color:var(--battery); }   .motor-card.ok .kv { color:var(--battery); }
+  .motor-card.warm { border-left-color:#ff9a3c; }        .motor-card.warm .kv { color:#ff9a3c; }
+  .motor-card.heet { border-left-color:var(--danger); background:rgba(255,93,99,.14); }
+  .motor-card.heet .kv { color:var(--danger); }
+  .motor-card.geen .kv { color:var(--muted); font-size:15px; font-weight:500; }
+  .baro-card { border-left-color:#9a8bff; }
+  .baro-card .kv { font-family:var(--num); font-size:24px; font-weight:500; }
+  .baro-card .kv small { font-size:12px; color:var(--muted); margin-left:4px; }
+  .baro-card.geen .kv { font-family:var(--sans); font-size:14px; color:var(--muted); }
+  .water-card { border-left-color:#49b6ff; }
+  .water-card .kv { font-family:var(--num); font-size:24px; font-weight:500; white-space:nowrap; }
+
+  /* Wind (B2): een kleine roos (schijnbaar) met ernaast de ware wind, de trend
+     en de laatste 30 minuten. De teksten in de roos zijn daar te klein. */
+  .wind-trend { margin-left:auto; font-size:13px; color:var(--txt); white-space:nowrap; }
+  .wind-b2 { flex:1; min-height:0; display:flex; align-items:center; gap:12px; padding:0 14px 12px; }
+  .wind-b2 .rosewrap { flex:none; height:100%; max-height:150px; aspect-ratio:1; padding:0; display:block; }
+  .wind-b2 .windrose { width:100%; height:100%; max-width:none; }
+  .wind-b2 .aws-unit, .wind-b2 .awa-lbl { display:none; }
+  .wind-info { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; gap:3px; }
+  .wind-info .ware { white-space:nowrap; }
+  .wind-info .ware b { font-family:var(--num); font-size:34px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .wind-info .ware small { font-size:13px; color:var(--muted); margin:0 8px 0 4px; }
+  .wind-info .twd { font-family:var(--num); font-size:14px; }
+  .wind-info .schijn { font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wind-info .schijn b { font-family:var(--num); color:var(--txt); font-weight:500; }
+  .wind-spark { flex:1; min-height:28px; }
+  .wind-spark svg { display:block; width:100%; height:100%; }
+  .wind-mm { font-family:var(--num); font-size:11px; color:var(--muted); white-space:nowrap; }
 
   /* Tussenmaten (website op een tablet of klein laptopscherm): vier kolommen
      worden te smal, dus drie kolommen en Verkeer als brede rij onderaan; de
@@ -243,23 +306,32 @@
   @media (min-width: 821px) and (max-width: 1199px) {
     html, body { height:auto; overflow-x:hidden; overflow-y:auto; }
     .app { height:auto; min-height:100vh; }
-    .dash { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);
-      grid-template-rows: 340px 300px 580px;
-      grid-template-areas: "vaart wind schepen" "accu energie opbrengst" "verkeer verkeer verkeer"; }
+    .dash { grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+      grid-template-rows: 280px 300px 140px 600px;
+      grid-template-areas: "schepen wind" "vaart energie" "vaart klein" "verkeer verkeer"; }
   }
 
   /* AIS nearby-ships table */
   .ais-card .ais-table { flex:1; min-height:0; overflow:hidden; padding:2px 12px 12px;
     display:flex; flex-direction:column; gap:1px; }
-  .ais-row { display:flex; align-items:baseline; gap:6px; padding:5px 8px; border-radius:7px; font-size:14px; }
+  .ais-kop, .ais-row { display:grid; grid-template-columns:10px minmax(0,1fr) 44px 34px 42px; column-gap:7px; align-items:baseline; }
+  .ais-kop { padding:0 20px 2px; font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .ais-kop span:nth-child(n+3) { text-align:right; }
+  .ais-row { padding:5px 8px; border-radius:7px; font-size:14px; }
   .ais-row:nth-child(odd) { background:rgba(255,255,255,.025); }
-  .ais-row .ais-rank { color:var(--faint); font-size:11px; min-width:14px; font-family:var(--num); }
+  .ais-dot { width:9px; height:9px; border-radius:50%; align-self:center; background:var(--battery); opacity:.8; }
+  .ais-dot.opletten { background:#ff9a3c; opacity:1; }
+  .ais-dot.alarm { background:var(--danger); opacity:1; }
   /* name wraps at word boundaries, capped at 2 lines (ellipsis only past that) */
-  .ais-row .ais-n { flex:1; min-width:0; white-space:normal; overflow-wrap:break-word; line-height:1.15;
+  .ais-row .ais-n { min-width:0; white-space:normal; line-height:1.15;
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-  .ais-row .ais-sog { font-family:var(--num); color:var(--txt); font-variant-numeric:tabular-nums; white-space:nowrap; min-width:46px; text-align:right; }
-  .ais-row .ais-cog { font-family:var(--num); color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; min-width:34px; text-align:right; }
-  .ais-row .ais-d { font-family:var(--num); color:var(--alt); font-variant-numeric:tabular-nums; white-space:nowrap; min-width:52px; text-align:right; }
+  .ais-row .ais-d, .ais-row .ais-cpa, .ais-row .ais-t { font-family:var(--num); font-variant-numeric:tabular-nums;
+    white-space:nowrap; text-align:right; }
+  .ais-row .ais-d { color:var(--alt); }
+  .ais-row .ais-cpa { color:var(--muted); }
+  .ais-row .ais-cpa.opletten { color:#ff9a3c; font-weight:700; }
+  .ais-row .ais-cpa.alarm { color:var(--danger); font-weight:700; }
+  .ais-row .ais-t { color:var(--txt); }
   .ais-empty { color:var(--faint); text-align:center; padding:18px 8px; font-size:13px; }
   .solar-strip { display:grid; grid-template-columns: 1fr 1fr 1fr 1fr 1.3fr; gap:14px; min-height:0; }
 
@@ -344,7 +416,7 @@
   .readouts.mini { padding:2px 14px 14px; gap:8px; }
   .readouts.mini .ro { padding:9px 5px; }
   .readouts.mini .n.small { font-size:20px; }
-  /* Drinkwatertank (STR-2): de onderste regel van het Energie-vak. Staat er
+  /* Drinkwatertank (STR-2): een eigen klein vak (B2). Staat er
      altijd; zonder gever (.offline) staat er "Watertanksensor offline".
      Geen transition: de Pi is warm genoeg. */
   .water-l { color:var(--alt); }
@@ -353,9 +425,11 @@
   .water-l:empty + .water-pct { font-size:28px; color:var(--alt); margin-left:0; }   /* geen inhoud gemeld: % wordt het hoofdgetal */
   .water-bar { display:block; align-self:center; height:5px; border-radius:3px; overflow:hidden; background:rgba(255,255,255,.06); }
   .water-fill { display:block; height:100%; width:0; background:var(--alt); }
-  .en-row.water.offline .en-v { grid-column:1 / -1; grid-row:2; }
-  .en-row.water.offline .water-pct { font-family:var(--sans); font-size:14px; letter-spacing:.03em; color:var(--solar); margin-left:0; }
-  .en-row.water.offline .water-bar { display:none; }
+  .water-card .water-l:empty + .water-pct { font-size:24px; }
+  .water-card .water-bar { align-self:stretch; margin-top:auto; height:6px; }
+  .water-card.offline .water-pct { font-family:var(--sans); font-size:13px; letter-spacing:.02em; color:var(--solar);
+    margin-left:0; white-space:normal; }
+  .water-card.offline .water-bar { display:none; }
 
   /* ---- compact solar strip ---- */
   .gauge-mini { flex:1; display:grid; place-items:center; padding:6px; min-height:0; }
@@ -574,9 +648,6 @@
     .topbar { min-height:76px; }               /* de status onder de knoppen rechtsboven (.ctrl-cluster) */
     .live { font-size:0; gap:0; }               /* alleen de stip; "Live" staat in de tooltip */
     .clock { font-size:19px; letter-spacing:.02em; }
-    /* de smallere schepenlijst: geen koerskolom (de koers staat als streepje op de
-       verkeerskaart), anders breken namen midden in het woord af */
-    .ais-card .ais-row .ais-cog { display:none; }
   }
   @media (max-width: 820px) {
     /* De kiosk zet overflow:hidden zodat de tv nooit scrolt; op een telefoon is
@@ -595,9 +666,15 @@
     .card > * { max-width:100%; }
 
     .main, .bottom { grid-template-columns:1fr; }
-    .dash { grid-template-columns:1fr; grid-template-rows:none; grid-template-areas:none; }
-    .dash > * { grid-area:auto; }
-    .en-rows .en-row { min-height:58px; }
+    /* één kolom, Verkeer eerst. Met namen: de vakken verwijzen naar hun area,
+       en een naam die niet bestaat legt ze allemaal op elkaar. */
+    .dash { grid-template-columns:minmax(0,1fr); grid-template-rows:none;
+      grid-template-areas: "verkeer" "schepen" "vaart" "wind" "energie" "klein"; }
+    .verkeer-oordeel span { white-space:normal; }
+    .vaart-raster { grid-auto-rows:auto; }
+    .wind-b2 { height:150px; flex:none; }
+    .en-trend { height:60px; flex:none; }
+    .klein-rij { min-height:110px; }
     .verkeer-wrap { height:min(88vw, 360px); flex:none; }
     .bottom { height:auto; }
     .stats { grid-template-columns:repeat(2,1fr); }
@@ -605,7 +682,6 @@
     /* Zonder resthoogte om te verdelen zakken flex:1-kinderen in elkaar; hier
        krijgen ze daarom een eigen hoogte in plaats van "wat er overblijft". */
     .card { min-height:0; }
-    .wind-area { height:min(78vw, 340px); }
     .hero-num { min-height:96px; }
     .boatside { padding:6px 14px 16px; }
     .readouts { flex-wrap:wrap; }

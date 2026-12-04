@@ -28,6 +28,9 @@ let _lastBeep = 0;
 let _spreekt = false;       // een melding loopt; er mag er geen tweede overheen
 let _saveTimer = 0;
 let _audioCtx = null;
+let _zonRen = null;         // Renogy-zon (W), uit de lader
+let _zonVic = null;         // Victron-zon (W), som van de MPPT's
+let _oordeel = null;        // het verkeersoordeel (verkeerOordeel), voor kaart en lijst
 
 const U = (v, unit, d = 1) => `${fmt(v, unit, d)}<small>${unit}</small>`;
 
@@ -62,6 +65,8 @@ export function applyReading(r, doc = document, setGauge = defaultSetGauge) {
   setGauge('battery', gaugePct(r.soc, 100));
   setGauge('solar', gaugePct(r.pv_power, 360));
   setGauge('alt', gaugePct(r.alt_power, 600));
+  _zonRen = r.pv_power;
+  renderZon(doc);
 }
 
 // Combined solar: the "Zon (totaal)" hero = Renogy PV + every Victron MPPT.
@@ -69,16 +74,27 @@ export function applyReading(r, doc = document, setGauge = defaultSetGauge) {
 // from the backend so both sides agree.
 export function applyVictron(victron, totalSolar, doc = document) {
   const set = (id, html) => { const e = doc.getElementById(id); if (e) e.innerHTML = html; };
-  const width = (id, pct) => { const e = doc.getElementById(id); if (e && e.style) e.style.width = pct + '%'; };
   let vic = 0;
   for (const d of Object.values(victron || {})) if (d && d.solar_power) vic += d.solar_power;
-  const total = totalSolar == null ? 0 : totalSolar;
   set('totalSolar', totalSolar == null ? '–' : String(Math.round(totalSolar)));
   set('vicSolar', String(Math.round(vic)));
-  // proportion bar: split the total between Renogy and Victron
-  const denom = total > 0 ? total : 1;
-  width('victronBar', Math.round((vic / denom) * 100));
-  width('renogyBar', Math.round((Math.max(0, total - vic) / denom) * 100));
+  _zonVic = vic;
+  renderZon(doc);
+}
+
+// Welk paneel levert nu het meest (B2): twee balken, de grootste is vol.
+function renderZon(doc = document) {
+  const z = zonRace(_zonRen, _zonVic);
+  const balk = (id, pct, wint) => {
+    const e = doc.getElementById(id);
+    if (!e || !e.style) return;
+    e.style.width = pct + '%';
+    if (e.classList) e.classList.toggle('wint', wint);
+  };
+  balk('zonVicBar', z.vicPct, z.vicPct === 100 && z.renPct < 100);
+  balk('zonRenBar', z.renPct, z.renPct === 100 && z.vicPct < 100);
+  const t = doc.getElementById('zonTekst');
+  if (t) t.textContent = z.tekst;
 }
 
 function defaultSetGauge(name, pct) {
@@ -223,8 +239,21 @@ export function applyBoat(b, doc = document) {
   set('depth', b.depth_m == null ? '–' : `${Number(b.depth_m).toFixed(1)}<small>m</small>`);
   set('rudder', b.rudder_deg == null ? '–' : `${Math.round(b.rudder_deg)}°`);
   set('rot', b.rot_deg_min == null ? '–' : `${Math.round(b.rot_deg_min)}<small>°/min</small>`);
-  set('engTemp', u(b.engineroom_c, '°C', 0));
-  set('exhTemp', u(b.exhaust_c, '°C', 0));
+  // motorvak (B2): een sensorfout (de uitlaat gaf ook -1760 °C) komt er niet op
+  const motor = motorOordeel(b.engineroom_c, b.exhaust_c);
+  set('engTemp', u(motor.ruimte, '°C', 0));
+  set('exhTemp', u(motor.uitlaat, '°C', 0));
+  set('motorTekst', motor.tekst);
+  zetStand(doc.getElementById('motorTile'), ['ok', 'warm', 'heet', 'geen'], motor.niveau);
+  // ware wind naast de roos (de roos zelf blijft schijnbaar)
+  const ww = wareWind(b);
+  set('tws', ww ? dec(ww.kn) : '–');
+  set('twd', ww ? `uit ${String(ww.uit).padStart(3, '0')}°` : '');
+  set('awaTekst', windLabel(b.awa_deg));
+  // barometer: op 04-12-2026 is er geen op de bus
+  const heeftDruk = getal(b.druk_hpa);
+  set('druk', heeftDruk ? `${Math.round(b.druk_hpa)}<small>hPa</small>` : 'Geen barometer');
+  zetStand(doc.getElementById('drukTile'), ['geen'], heeftDruk ? null : 'geen');
   set('logNm', b.log_nm == null ? '–' : `${Math.round(b.log_nm)}<small>nm</small>`);
   set('cog', b.cog_deg == null ? '–' : `${Math.round(b.cog_deg)}°`);
 
@@ -246,7 +275,8 @@ export function applyBoat(b, doc = document) {
 
   // expose GPS position for the weather buttons + AIS radar (fallback if absent)
   if (b.lat != null && b.lon != null) {
-    _self = { lat: b.lat, lon: b.lon, heading_deg: b.heading_deg, variatie_deg: b.variatie_deg };
+    _self = { lat: b.lat, lon: b.lon, heading_deg: b.heading_deg, variatie_deg: b.variatie_deg,
+      cog_deg: b.cog_deg, sog_kn: b.sog_kn };
     if (typeof window !== 'undefined') window.__latlon = [b.lat, b.lon];
   }
 
@@ -261,12 +291,148 @@ export function applyBoat(b, doc = document) {
   if (dt && dt.classList) dt.classList.toggle('warn', b.depth_m != null && b.depth_m < 1.0);
 }
 
+// Zet precies één van de standen als class (of geen, bij null).
+function zetStand(el, standen, stand) {
+  if (!el || !el.classList) return;
+  el.classList.remove(...standen);
+  if (stand) el.classList.add(stand);
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
-// Nearby AIS ships: list of {name, dist_nm, sog_kn?, cog_deg?}. Top-10 table.
+// ---- Kuipscherm B2 (04-12-2026): de oordelen. Pure functies; het scherm
+// schrijft alleen op wat hier beslist wordt. ----
+// Opletten: een schip dat binnen het uur dichter dan 2 NM komt. Alarm blijft
+// het oordeel van de Pi (aisalarm.py, standaard 0,3 NM binnen 12 min).
+const OPLETTEN_CPA_NM = 2;
+const OPLETTEN_TCPA_MIN = 60;
+// Gemeten met draaiende motor (dynamo > 100 W), seizoen 2026: motorruimte p50
+// 52 °C, max 65; uitlaat p50 62 °C, max 81. De grenzen liggen daarboven.
+const MOTOR = { ruimte: [70, 80], uitlaat: [85, 95] };
+// De uitlaatsensor gaf ook -1760 en 175 °C bij stilstaande motor: buiten dit
+// bereik is het een sensorfout, geen temperatuur.
+const SENSOR_BEREIK = [-20, 250];
+const RAD = Math.PI / 180;
+const getal = (v) => typeof v === 'number' && Number.isFinite(v);
+// met een punt, zoals alle andere getallen op het kuipscherm (6.8 kn, 13.4 V)
+const dec = (v, d = 1) => Number(v).toFixed(d);
+
+export function schipNiveau(s, dreigMmsi) {
+  if (dreigMmsi && dreigMmsi.has(s.mmsi)) return 'alarm';
+  if (getal(s.cpa_nm) && getal(s.tcpa_min) && s.tcpa_min > 0
+      && s.tcpa_min <= OPLETTEN_TCPA_MIN && s.cpa_nm < OPLETTEN_CPA_NM) return 'opletten';
+  return 'veilig';
+}
+
+// Tijd tot het dichtste punt: "34 m", "1u40", "weg" (al voorbij), "–" (geen koers)
+export function tcpaTekst(min) {
+  if (!getal(min)) return '–';
+  if (min <= 0) return 'weg';
+  const m = Math.round(min);
+  return m < 60 ? `${m} m` : `${Math.floor(m / 60)}u${String(m % 60).padStart(2, '0')}`;
+}
+
+const naderZin = (s) => `${s.name} komt tot ${dec(s.cpa_nm)} NM over ${Math.round(s.tcpa_min)} min`;
+
+// Eén zin boven de kaart. Een dreiging van de Pi gaat altijd voor, ook als ze
+// niet in de lijst staat; zonder geluid (gezien of stil) is het opletten.
+export function verkeerOordeel(lijst, alarm) {
+  const dreigingen = (alarm && alarm.dreigingen) || [];
+  if (dreigingen.length) {
+    const d = dreigingen[0];
+    const niveau = alarm.geluid ? 'alarm' : 'opletten';
+    const tekst = d.reden === 'straal' || !getal(d.cpa_nm) || !getal(d.tcpa_min)
+      ? `${d.name} binnen de straal, op ${dec(d.dist_nm)} NM` : naderZin(d);
+    return { niveau, kop: niveau === 'alarm' ? 'Alarm' : 'Opletten', tekst, mmsi: d.mmsi ?? null };
+  }
+  const schepen = lijst || [];
+  if (!schepen.length) return { niveau: 'veilig', kop: 'Veilig', tekst: 'Geen schepen in beeld', mmsi: null };
+  const opletten = schepen.filter(s => schipNiveau(s, null) === 'opletten')
+    .sort((a, b) => (a.cpa_nm - b.cpa_nm) || (a.tcpa_min - b.tcpa_min));
+  if (opletten.length) {
+    const s = opletten[0];
+    return { niveau: 'opletten', kop: 'Opletten', tekst: naderZin(s), mmsi: s.mmsi ?? null };
+  }
+  return { niveau: 'veilig', kop: 'Veilig', tekst: 'Geen schip komt binnen 2 NM', mmsi: null };
+}
+
+// Hoe het schip ten opzichte van ons beweegt: van nu (start) tot het dichtste
+// punt (cpa), en een stuk verder (eind). NM oost/noord, ware richtingen. Zonder
+// eigen koers rekent het met Maui stilliggend, net als de Pi (signalk.cpa_tcpa).
+export function naderingsLijn(s, self) {
+  if (!s || !self || ![s.lat, s.lon, s.cog_deg, s.sog_kn, self.lat, self.lon].every(getal)) return null;
+  const coslat = Math.cos(self.lat * RAD);
+  const o = (s.lon - self.lon) * coslat * 60, n = (s.lat - self.lat) * 60;
+  const snel = (cog, sog) => (getal(cog) && getal(sog) ? [sog * Math.sin(cog * RAD), sog * Math.cos(cog * RAD)] : [0, 0]);
+  const [tx, ty] = snel(s.cog_deg, s.sog_kn);
+  const [ex, ey] = snel(self.cog_deg, self.sog_kn);
+  const vx = tx - ex, vy = ty - ey, v2 = vx * vx + vy * vy;
+  if (v2 < 1e-9) return null;
+  const t = -(o * vx + n * vy) / v2;                  // uren tot het dichtste punt
+  if (t <= 0) return null;                           // al voorbij
+  const cpa = [o + vx * t, n + vy * t];
+  return { start: [o, n], cpa, eind: [cpa[0] + vx * t / 2, cpa[1] + vy * t / 2] };
+}
+
+export function motorOordeel(ruimte, uitlaat) {
+  const geldig = (v) => (getal(v) && v >= SENSOR_BEREIK[0] && v <= SENSOR_BEREIK[1] ? v : null);
+  const r = geldig(ruimte), u = geldig(uitlaat);
+  if (r == null && u == null) return { niveau: 'geen', tekst: 'Geen meting', ruimte: null, uitlaat: null };
+  const stand = (v, [warm, heet]) => (v == null ? 0 : v >= heet ? 2 : v >= warm ? 1 : 0);
+  const k = Math.max(stand(r, MOTOR.ruimte), stand(u, MOTOR.uitlaat));
+  return { niveau: ['ok', 'warm', 'heet'][k], tekst: ['In orde', 'Warm', 'Te heet'][k], ruimte: r, uitlaat: u };
+}
+
+// Victron tegen Renogy: de grootste is de volle balk; binnen 10% is het gelijk op.
+export function zonRace(renogyW, victronW) {
+  const r = getal(renogyW) && renogyW > 0 ? renogyW : 0;
+  const v = getal(victronW) && victronW > 0 ? victronW : 0;
+  if (r + v < 5) return { renPct: 0, vicPct: 0, tekst: 'Geen zon' };
+  const max = Math.max(r, v);
+  const tekst = Math.abs(r - v) <= 0.1 * max ? 'Gelijk op' : `${v > r ? 'Victron' : 'Renogy'} levert het meest`;
+  return { renPct: Math.round(r / max * 100), vicPct: Math.round(v / max * 100), tekst };
+}
+
+// Ware wind uit de schijnbare: de vaart eraf (door het water, anders over de
+// grond). "uit" in kompasgraden, net als de kompaskoers waarin Pim denkt.
+export function wareWind(b) {
+  if (!b || !getal(b.aws_kn) || !getal(b.awa_deg) || !getal(b.heading_deg)) return null;
+  const vaart = getal(b.stw_kn) ? b.stw_kn : getal(b.sog_kn) ? b.sog_kn : 0;
+  const u = b.aws_kn * Math.cos(b.awa_deg * RAD) - vaart, v = b.aws_kn * Math.sin(b.awa_deg * RAD);
+  const twa = Math.atan2(v, u) / RAD;
+  return { kn: Math.round(Math.hypot(u, v) * 10) / 10,
+    uit: Math.round((((b.heading_deg + twa) % 360) + 360) % 360) % 360 };
+}
+
+// [[ts, kn], ...]: de laatste vijf minuten tegen de eerste vijf; 2 kn telt.
+export function windTrend(points) {
+  if (!points || points.length < 4) return '';
+  const t0 = points[0][0], t1 = points[points.length - 1][0];
+  const gem = (a) => a.reduce((s, p) => s + (p[1] || 0), 0) / a.length;
+  const d = gem(points.filter(p => p[0] >= t1 - 300)) - gem(points.filter(p => p[0] <= t0 + 300));
+  return d >= 2 ? 'neemt toe' : d <= -2 ? 'neemt af' : 'gelijk';
+}
+
+// Zuinig tekenen: de websocket stuurt ~2,4 berichten per seconde; het scherm
+// tekent er hooguit één per minMs, met de laatste waarde van elk veld.
+export function maakTekenaar(teken, { minMs = 1000, nu = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) } = {}) {
+  let laatst = -Infinity, wacht = null, gepland = false;
+  const nuTekenen = () => { gepland = false; laatst = nu(); const d = wacht; wacht = null; teken(d); };
+  return (data) => {
+    wacht = wacht ? { ...wacht, ...data } : { ...data };
+    if (gepland) return;
+    const rust = minMs - (nu() - laatst);
+    if (rust <= 0) nuTekenen();
+    else { gepland = true; later(nuTekenen, rust); }
+  };
+}
+
+// Schepen dichtbij (B2): per schip een stip (alarm/opletten/veilig), de naam,
+// de afstand nu, de dichtste nadering (alleen als het schip nadert) en over hoe
+// lang. Een dreiging van de Pi krijgt .ais-threat: tik = gezien.
 export function renderAis(list, doc = document, threatMmsi = null) {
   const el = doc.getElementById('aisTable');
   if (!el) return;
@@ -275,19 +441,18 @@ export function renderAis(list, doc = document, threatMmsi = null) {
     return;
   }
   const threats = threatMmsi || new Set();
-  el.innerHTML = list.slice(0, 20).map((s, i) => {
-    const sog = s.sog_kn == null ? '–' : `${Number(s.sog_kn).toFixed(1)} kn`;
-    const cog = s.cog_deg == null ? '–'
-      : `${String(Math.round(s.cog_deg) % 360).padStart(3, '0')}°`;
-    // one row: metrics stay in columns; only the name may wrap (up to 2 lines).
-    // A ship that trips the alarm gets .ais-threat; tapping it acknowledges it.
+  // nu: onder 1 NM op twee decimalen (haven); de CPA zoals in het oordeel, op één
+  const nm = (v) => (getal(v) ? dec(v, v < 1 ? 2 : 1) : '–');
+  el.innerHTML = list.slice(0, 20).map((s) => {
+    const niveau = schipNiveau(s, threats);
+    const nadert = getal(s.tcpa_min) && s.tcpa_min > 0;
     const cls = threats.has(s.mmsi) ? 'ais-row ais-threat' : 'ais-row';
     return `<div class="${cls}" data-mmsi="${s.mmsi == null ? '' : s.mmsi}">` +
-      `<span class="ais-rank">${i + 1}</span>` +
+      `<span class="ais-dot ${niveau}"></span>` +
       `<span class="ais-n">${escapeHtml(s.name)}</span>` +
-      `<span class="ais-sog">${sog}</span>` +
-      `<span class="ais-cog">${cog}</span>` +
-      `<span class="ais-d">${Number(s.dist_nm).toFixed(2)} NM</span></div>`;
+      `<span class="ais-d">${nm(s.dist_nm)}</span>` +
+      `<span class="ais-cpa ${niveau}">${nadert && getal(s.cpa_nm) ? dec(s.cpa_nm) : '–'}</span>` +
+      `<span class="ais-t">${tcpaTekst(s.tcpa_min)}</span></div>`;
   }).join('');
 }
 
@@ -335,7 +500,7 @@ export function autoBereik(ais) {
 // kaart gedraaid zodat de boeg boven staat. De schepen liggen op ware posities,
 // dus de pijl en het draaien gebruiken de ware koers = kompaskoers + afwijking.
 // Geen kompaskoers: noord boven, Maui als rondje.
-export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null, koersBoven = false } = {}) {
+export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null, bereik = null, koersBoven = false, nadering = null } = {}) {
   const cx = size / 2, cy = size / 2, R = size / 2 - 34;
   if (!self || self.lat == null || self.lon == null) {
     return `<text x="${cx}" y="${cy}" fill="#7c8ba0" font-size="16" text-anchor="middle">geen GPS-positie</text>`;
@@ -353,14 +518,14 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
   // wijst de koerspijl ongeveer omhoog, dan gaan de ringafstanden naar de onderkant
   const labelsOnder = heeftKoers && Math.abs((((pijl % 360) + 540) % 360) - 180) < 30;
   const cr = Math.cos(rot * Math.PI / 180), sr = Math.sin(rot * Math.PI / 180);
-  const proj = (lat, lon) => {
-    const o0 = (lon - self.lon) * coslat * 60, n0 = (lat - self.lat) * 60;
+  const projNM = (o0, n0) => {        // NM oost/noord (waar) ten opzichte van Maui
     const oost = o0 * cr - n0 * sr, noord = o0 * sr + n0 * cr;
     const d = Math.hypot(oost, noord);
     if (d === 0) return [cx, cy, false];
     const r = straal(d);
     return [cx + r * oost / d, cy - r * noord / d, d > maxR];
   };
+  const proj = (lat, lon) => projNM((lon - self.lon) * coslat * 60, (lat - self.lat) * 60);
   let svg = '';
   // vier ringen, gelijk verdeeld op de schaal, afgerond op mooie afstanden
   const ringen = [];
@@ -395,21 +560,41 @@ export function aisMapSvg(ais, self, size = 620, { namen = 14, dreigingen = null
   }
 
   const isDreiging = (s) => !!dreigingen && dreigingen.has(s.mmsi);
+  // B2: hoe het schip van het oordeel ten opzichte van ons beweegt. Getekend in
+  // NM en daarna geprojecteerd, dus op de logaritmische schaal een kromme.
+  const nadSchip = nadering == null ? null : ships.find(s => s.mmsi === nadering);
+  const lijn = nadSchip ? naderingsLijn(nadSchip, self) : null;
+  if (lijn) {
+    const stuk = (p, q, k) => Array.from({ length: k + 1 }, (_, i) =>
+      projNM(p[0] + (q[0] - p[0]) * i / k, p[1] + (q[1] - p[1]) * i / k));
+    const pts = (a) => a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const extra = isDreiging(nadSchip) ? ' dreig' : '';
+    svg += `<polyline points="${pts(stuk([0, 0], lijn.cpa, 6))}" class="nadc"/>`;
+    svg += `<polyline points="${pts(stuk(lijn.cpa, lijn.eind, 16))}" class="nad stip${extra}"/>`;
+    svg += `<polyline points="${pts(stuk(lijn.start, lijn.cpa, 32))}" class="nad${extra}"/>`;
+    const [px, py] = projNM(...lijn.cpa);
+    svg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" class="nadp${extra}"/>`;
+    const cpa = getal(nadSchip.cpa_nm) ? nadSchip.cpa_nm : Math.hypot(...lijn.cpa);
+    const tekst = `${dec(cpa)} NM${getal(nadSchip.tcpa_min) ? ` · ${Math.round(nadSchip.tcpa_min)} min` : ''}`;
+    const links = px - 10 > 130;
+    svg += `<text x="${(links ? px - 10 : px + 10).toFixed(1)}" y="${(py - 8).toFixed(1)}"${links ? ' text-anchor="end"' : ''} class="nadl${extra}">${tekst}</text>`;
+  }
   const geplaatst = ships.map((s, i) => {
     const [x, y, ver] = proj(s.lat, s.lon);
     return { s, i, x, y, ver, d: isDreiging(s) };
   });
   // stippen: dreigingen als laatste, dus bovenop; buiten het bereik vaag op de rand
   [...geplaatst].sort((a, b) => a.d - b.d).forEach(({ s, x, y, d, ver }) => {
+    const opl = !d && lijn && s === nadSchip;      // het schip van het oordeel, in oranje
     if (ver) {
-      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${d ? 'sh dreig ver' : 'sh ver'}"/>`;
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${opl ? 5 : 3.6}" class="${d ? 'sh dreig ver' : opl ? 'sh opl ver' : 'sh ver'}"/>`;
       return;
     }
     if (s.cog_deg != null && (s.sog_kn || 0) > 0.3) {
       const r = (s.cog_deg - rot) * Math.PI / 180;
       svg += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + 12 * Math.sin(r)).toFixed(1)}" y2="${(y - 12 * Math.cos(r)).toFixed(1)}" class="${d ? 'shv dreig' : 'shv'}"/>`;
     }
-    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${d ? 'sh dreig' : 'sh'}"/>`;
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${opl ? 5 : 3.6}" class="${d ? 'sh dreig' : opl ? 'sh opl' : 'sh'}"/>`;
   });
   // namen: dreigingen eerst, dan de dichtstbijzijnde; nooit over elkaar
   const vakken = [];
@@ -469,7 +654,8 @@ export function verkeerTekst(n, bereik) {
 function renderAisMap(doc = document) {
   const el = doc.getElementById('aisMap');
   if (el) zetSvg(el, aisMapSvg(kaartSchepen(), _self, 620,
-    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven }));
+    { namen: 14, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven,
+      nadering: _oordeel && _oordeel.mmsi }));
 }
 
 function renderAisMini(doc = document) {
@@ -477,9 +663,22 @@ function renderAisMini(doc = document) {
   if (!el) return;
   const schepen = kaartSchepen();
   zetSvg(el, aisMapSvg(schepen, _self, 560,
-    { namen: 10, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven }));
+    { namen: 10, dreigingen: dreigingMmsi(), bereik: _kaartBereik, koersBoven: _kaartKoersBoven,
+      nadering: _oordeel && _oordeel.mmsi }));
   const n = doc.getElementById('verkeerN');
   if (n) n.textContent = verkeerTekst(schepen.length, _kaartBereik);
+  toonOordeel(doc);
+}
+
+// Het oordeel boven de kaart, over álle schepen die de kaart kent (niet alleen de
+// lijst): een schip op ramkoers kan de vijftiende dichtstbijzijnde zijn.
+function herOordeel() { _oordeel = verkeerOordeel(kaartSchepen(), _alarm); }
+
+function toonOordeel(doc = document) {
+  const el = doc.getElementById('verkeerOordeel');
+  if (!el || !_oordeel) return;
+  el.className = `verkeer-oordeel ${_oordeel.niveau}`;
+  zetSvg(el, `<b>${_oordeel.kop}</b><span>${escapeHtml(_oordeel.tekst)}</span>`);
 }
 
 // Aan boord: elke 15 s alle schepen ophalen (zo vaak ververst de Pi ze ook).
@@ -490,6 +689,7 @@ async function haalKaartAis() {
     const r = await fetch('/api/ais/kaart', { cache: 'no-store' });
     if (!r.ok) return;
     _kaartAis = (await r.json()).ais;
+    herOordeel();
     renderAisMini();
     if (_aisMapOpen) renderAisMap();
   } catch (e) { /* Pi even weg: laatste stand blijft */ }
@@ -550,6 +750,7 @@ function renderWind(points) {
   const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   if (!svg) return;
   if (!points || points.length < 2) { svg.innerHTML = ''; return; }
+  setTxt('windTrendTxt', windTrend(points));
   const vals = points.map(p => p[1] || 0);
   const vmin = Math.min(...vals), vmax = Math.max(...vals);
   setTxt('windMin', vmin.toFixed(1));
@@ -1081,7 +1282,10 @@ function processAis() {
     list = list.slice(0, 10);
   }
   const dreigingen = (_alarm && _alarm.dreigingen) || [];
-  const extra = dreigingen.filter(d => !list.some(x => x.mmsi === d.mmsi));
+  herOordeel();
+  const oordeelSchip = _oordeel.mmsi == null ? null : kaartSchepen().find(x => x.mmsi === _oordeel.mmsi);
+  const extra = [...dreigingen, ...(oordeelSchip ? [oordeelSchip] : [])]
+    .filter((d, i, a) => !list.some(x => x.mmsi === d.mmsi) && a.findIndex(y => y.mmsi === d.mmsi) === i);
   list = [...extra, ...list];
   renderAis(list, document, new Set(dreigingen.map(t => t.mmsi)));
   updateAlarmUi(_alarm);
@@ -1169,8 +1373,9 @@ if (typeof window !== 'undefined') {
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
   let lastMsg = Date.now();
-  ws.onmessage = (ev) => {
-    const data = JSON.parse(ev.data);
+  // Zuinig (Pim: "elke ampère is er één te veel"): de Pi stuurt ~2,4 berichten
+  // per seconde; het scherm tekent er hooguit één per seconde.
+  const teken = maakTekenaar((data) => {
     if (data.reading) applyReading(data.reading);
     if (data.boat) applyBoat(data.boat);
     if (data.instellingen) { _settings = data.instellingen; window.__settings = _settings; }
@@ -1181,6 +1386,9 @@ function connect() {
     if ('anker' in data) applyAnker(data.anker);
     if (data.wachters) { _wachters = data.wachters; renderWachters(); }
     if ('pi_temp' in data) applyPiTemp(data.pi_temp);
+  });
+  ws.onmessage = (ev) => {
+    teken(JSON.parse(ev.data));
     lastMsg = Date.now();
     markStale(false);                  // data is flowing
   };
