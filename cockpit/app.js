@@ -271,7 +271,7 @@ export function applyBoat(b, doc = document) {
     set('waterPct', offline ? 'Watertanksensor offline' : `${Math.round(pct)}%`);
     set('waterL', offline || b.water_l == null ? '' : `${b.water_l}<small>L</small>`);
     const bar = doc.getElementById('waterBar');
-    if (bar) bar.style.width = `${offline ? 0 : Math.round(pct)}%`;
+    if (bar) bar.style.height = `${offline ? 0 : Math.round(pct)}%`;   // staande balk (Pim, 08-12-2026)
   }
 
   // expose GPS position for the weather buttons + AIS radar (fallback if absent)
