@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Maui · Cockpit</title>
-<link rel="stylesheet" href="styles.css?v=f07ba017">
+<link rel="stylesheet" href="styles.css?v=4a0a5207">
 </head>
 <body>
 <div id="staleBanner" style="display:flex;position:fixed;top:0;left:0;right:0;z-index:50;
@@ -194,8 +194,9 @@
       </div>
       <div class="card klein water-card" id="waterRow">
         <div class="k">Drinkwater</div>
-        <div class="kv"><span class="water-l" id="waterL"></span><span class="water-pct" id="waterPct">–</span></div>
+        <div class="kv"><svg class="water-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5C9.2 6.6 5.5 10.4 5.5 14.6a6.5 6.5 0 0 0 13 0C18.5 10.4 14.8 6.6 12 2.5z"/><path class="glans" d="M8.9 14.4a3.2 3.2 0 0 0 2.4 3.2"/></svg><span class="water-l" id="waterL"></span><span class="water-pct" id="waterPct">–</span></div>
         <span class="water-bar"><span class="water-fill" id="waterBar"></span></span>
+        <div class="water-schaal"><span>leeg</span><span>vol</span></div>
       </div>
       <div class="card klein baro-card geen" id="drukTile">
         <div class="k">Barometer</div>
@@ -218,6 +219,6 @@
   clock(); setInterval(clock,1000);
 </script>
 <script src="config.js"></script>
-<script type="module" src="app.js?v=e39a2eb7"></script>
+<script type="module" src="app.js?v=d8bd257c"></script>
 </body>
 </html>

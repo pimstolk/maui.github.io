@@ -1,5 +1,5 @@
 import { fmt, gaugePct, stageLabel } from './format.js?v=25da5fd1';
-import { meldingBestanden, ankerBestanden, alarmReeks, SIGNAAL } from './stem.js';
+import { meldingBestanden, ankerBestanden, alarmReeks, SIGNAAL, PROEF } from './stem.js';
 import { kaartSvg } from './kaart.js';
 
 // Data source: 'local' (served by the Pi, uses /ws) or 'cloud' (GitHub Pages,
@@ -1316,21 +1316,47 @@ function speelBestand(url) {
   });
 }
 
+/**
+ * Speelt een reeks na elkaar en zegt of alles speelde. Mislukt een bestand, dan
+ * klinkt de piep; mislukt een stem, dan stopt de reeks. Zonder signaal mag de
+ * stem nog wel, maar dan is het niet "klaar". Puur: speler en piep komen van
+ * buiten, zodat de testknop (06-12-2026) te toetsen is.
+ */
+export async function speelReeks(bestanden, speel, piep) {
+  let alles = true;
+  for (const naam of bestanden) {
+    try {
+      await speel(`geluid/${naam}`);
+    } catch (e) {
+      piep();
+      alles = false;
+      if (naam !== SIGNAAL) return false;
+    }
+  }
+  return alles;
+}
+
+/** true = alles speelde, false = iets mislukte, null = er liep al een melding. */
 async function spreekBestanden(bestanden) {
-  if (_spreekt || !bestanden.length) return;
+  if (_spreekt || !bestanden.length) return null;
   _spreekt = true;
   try {
-    for (const naam of bestanden) {
-      try {
-        await speelBestand(`geluid/${naam}`);
-      } catch (e) {
-        alarmBeep();
-        if (naam !== SIGNAAL) return;   // zonder signaal mag de stem nog wel
-      }
-    }
+    return await speelReeks(bestanden, speelBestand, alarmBeep);
   } finally {
     _spreekt = false;
   }
+}
+
+// De testknop in Instellingen (Pim, 06-12-2026): signaal en testzin, langs
+// dezelfde weg als een echt alarm. Loopt er al een melding, dan gaat die voor.
+export function testGeluid() {
+  return spreekBestanden(alarmReeks([PROEF]));
+}
+
+export function geluidTestTekst(uitslag) {
+  if (uitslag === true) return 'klaar: signaal en stem gespeeld';
+  if (uitslag === false) return 'kon niet alles afspelen — wat ontbrak, werd een piep';
+  return 'er speelt al een melding — probeer het zo nog eens';
 }
 
 function spreekAlarm(schip, eigen) {
@@ -1454,6 +1480,7 @@ function loadSettings() {
 }
 if (typeof window !== 'undefined') {
   window.setSetting = setSetting; window.ackThreat = ackThreat; window.snoozeAlarms = snoozeAlarms;
+  window.testGeluid = testGeluid; window.geluidTestTekst = geluidTestTekst;
 }
 
 // Local mode: live WebSocket + /api/history.

@@ -288,7 +288,8 @@
   .baro-card .kv small { font-size:12px; color:var(--muted); margin-left:4px; }
   .baro-card.geen .kv { font-family:var(--sans); font-size:14px; color:var(--muted); }
   .water-card { border-left-color:#49b6ff; }
-  .water-card .kv { font-family:var(--num); font-size:24px; font-weight:500; white-space:nowrap; }
+  .water-card .kv { font-family:var(--num); font-size:24px; font-weight:500; white-space:nowrap;
+    display:flex; align-items:center; gap:4px; }
 
   /* Wind (B2): een kleine roos (schijnbaar) met ernaast de ware wind, de trend
      en de laatste 30 minuten. De teksten in de roos zijn daar te klein. */
@@ -424,23 +425,31 @@
   .readouts.mini { padding:2px 14px 14px; gap:8px; }
   .readouts.mini .ro { padding:9px 5px; }
   .readouts.mini .n.small { font-size:20px; }
-  /* Drinkwatertank (STR-2): een eigen klein vak (B2). Staat er
-     altijd; zonder gever (.offline) staat er "Watertanksensor offline".
+  /* Drinkwatertank (STR-2): een eigen klein vak (B2), met een druppel en een
+     dikke balk met lijnen op ¼, ½ en ¾ (Pim, 08-12-2026: "a nice progressbar
+     for the water with a Water icon"; altijd blauw). Staat er altijd; zonder
+     gever (.offline) staat er "Watertanksensor offline".
      Geen transition: de Pi is warm genoeg. */
-  .water-l { color:var(--alt); }
+  .water-ico { flex:none; width:18px; height:18px; fill:var(--alt); }
+  .water-ico .glans { fill:none; stroke:rgba(255,255,255,.55); stroke-width:1.6; stroke-linecap:round; }
+  .water-l { color:var(--alt); font-size:22px; }   /* "150 L 100%" moet ook in DejaVu Sans Mono (de Pi) passen */
   .water-l small { font-size:13px; color:var(--muted); margin-left:3px; }
-  .water-pct { font-size:13px; color:var(--muted); margin-left:6px; }
-  .water-l:empty + .water-pct { font-size:28px; color:var(--alt); margin-left:0; }   /* geen inhoud gemeld: % wordt het hoofdgetal */
-  .water-bar { display:block; align-self:center; height:5px; border-radius:3px; overflow:hidden; background:rgba(255,255,255,.06); }
-  .water-fill { display:block; height:100%; width:0; background:var(--alt); }
-  .water-card .water-l:empty + .water-pct { font-size:24px; }
-  .water-card .water-bar { align-self:stretch; margin-top:auto; height:6px; }
+  .water-l:empty { display:none; }
+  .water-pct { font-size:12px; color:var(--muted); margin-left:auto; }
+  .water-l:empty + .water-pct { font-size:24px; color:var(--alt); margin-left:0; }   /* geen inhoud gemeld: % wordt het hoofdgetal */
+  .water-bar { position:relative; display:block; align-self:stretch; margin-top:auto; height:14px; border-radius:7px;
+    overflow:hidden; background:rgba(255,255,255,.07); box-shadow:inset 0 0 0 1px rgba(73,182,255,.2); }
+  .water-fill { display:block; height:100%; width:0; max-width:100%; background:var(--alt); }
+  .water-bar::after { content:''; position:absolute; inset:0;   /* de lijnen, over de vulling heen */
+    background:repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), rgba(6,12,24,.65) calc(25% - 1px) 25%); }
+  .water-schaal { display:flex; justify-content:space-between; font-size:9.5px; letter-spacing:.1em;
+    text-transform:uppercase; color:var(--muted); }
   /* "Watertanksensor offline" in gewone letters, over twee regels (Pim wil die
      tekst); de selector weegt zwaarder dan die van het grote getal hierboven */
   .water-card.offline .kv { white-space:normal; }
   .water-card.offline .water-l + .water-pct { font-family:var(--sans); font-size:13px; letter-spacing:.02em;
     color:var(--solar); margin-left:0; line-height:1.25; }
-  .water-card.offline .water-bar { display:none; }
+  .water-card.offline .water-ico, .water-card.offline .water-bar, .water-card.offline .water-schaal { display:none; }
 
   /* ---- compact solar strip ---- */
   .gauge-mini { flex:1; display:grid; place-items:center; padding:6px; min-height:0; }
